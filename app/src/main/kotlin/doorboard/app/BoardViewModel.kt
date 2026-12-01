@@ -107,7 +107,8 @@ class BoardViewModel(
     private suspend fun showCached(s: Settings) {
         val stops = s.stops.mapNotNull { stop -> transit.peek(stop.agency, stop.stopCode)?.let { stop.id to it } }.toMap()
         val b = s.bart?.let { bart.peek(it.station) }
-        inputs.update { BoardInputs(it.stops + stops.filterKeys { k -> k !in it.stops }, it.bart ?: b, limiter.used()) }
+        // copy(), not a new BoardInputs: rebuilding it here once dropped the weather on every settings change.
+        inputs.update { it.copy(stops = it.stops + stops.filterKeys { k -> k !in it.stops }, bart = it.bart ?: b, quotaUsed = limiter.used()) }
         tick.value = clock.instant()
     }
 

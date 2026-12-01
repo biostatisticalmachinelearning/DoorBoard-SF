@@ -59,6 +59,20 @@ private class SlowFetcher(private val scope: TestScope, private val transitMs: L
     }
 }
 
+/** A tiny valid Open-Meteo response (UTC) covering the test's virtual morning. */
+private const val FORECAST = """{"timezone":"UTC","current":{"temperature_2m":55,"apparent_temperature":54,"weather_code":2,"wind_speed_10m":5,"wind_gusts_10m":9,"is_day":1},
+  "hourly":{"time":["2026-12-01T16:00","2026-12-01T17:00","2026-12-01T18:00"],"temperature_2m":[55,56,57],"precipitation_probability":[0,0,0],"precipitation":[0,0,0],
+  "weather_code":[2,2,3],"wind_speed_10m":[5,6,7],"wind_gusts_10m":[9,10,11],"is_day":[1,1,1]}}"""
+
+/** Answers every source with a valid body. */
+private class AllGoodFetcher : HttpFetcher {
+    override suspend fun get(request: HttpRequest): HttpResult = HttpResult.Ok(200, when (request.source) {
+        "weather" -> FORECAST
+        "bart" -> EMPTY_BART
+        else -> EMPTY_STOP
+    })
+}
+
 private const val EMPTY_BART = """{"root":{"station":[{"name":"Embarcadero","abbr":"EMBR"}]}}"""
 
 private const val EMPTY_STOP = """{"ServiceDelivery":{"StopMonitoringDelivery":{"MonitoredStopVisit":[]}}}"""
@@ -142,6 +156,27 @@ class BoardViewModelTest {
         val job = launch { vm.runWhileResumed() }
         advanceTimeBy(11_000)
         assertTrue(http.calls.any { it.source == "weather" })
+        job.cancel()
+    }
+
+    @Test fun `weather survives a transit settings change such as a new key`() = runTest {
+        val settings = MutableStateFlow(withWeather)
+        val clock = SchedulerClock(this, start)
+        val limiter = RateLimiter(InMemoryRequestLogStore(), clock)
+        val cache = InMemoryBodyCache()
+        val http = AllGoodFetcher()
+        val vm = BoardViewModel(
+            settings,
+            TransitRepository(http, limiter, cache, clock, apiKey = { settings.value.sf511Key }),
+            BartRepository(http, cache, clock, apiKey = { settings.value.bartKey }),
+            limiter, WeatherRepository(http, cache, clock), clock, zone = { ZoneOffset.UTC },
+        )
+        val job = launch { vm.runWhileResumed() }
+        advanceTimeBy(5_000)
+        assertTrue("weather shown after wake", vm.state.value!!.weather != null)
+        settings.value = settings.value.copy(sf511Key = "new-key")
+        advanceTimeBy(2_000)
+        assertTrue("weather still shown after the key changed", vm.state.value!!.weather != null)
         job.cancel()
     }
 
