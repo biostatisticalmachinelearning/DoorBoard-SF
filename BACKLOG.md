@@ -10,6 +10,8 @@ Known issues and small fixes noticed while testing on a real phone. Bigger featu
 
 ## To verify
 
+- [x] **Nothing runs with the screen off** (acceptance check). 30 Nov 2026 on the A20e: screen off 23:01:52–23:12:10, 0 `DoorBoard.Net` lines; requests resumed within a second of waking.
+
 - [x] **Last-trip / service-ended rule against late-night data.** Checked 30 Nov 2026, ~10 pm: after a line's last trip, 511 StopMonitoring returns *nothing* for it (no next-morning trips), so the 90-minute gap rule can't fire. A line with one final arrival shows no LAST tag, and afterwards just "No predictions".
 
 ## Decided
@@ -17,5 +19,7 @@ Known issues and small fixes noticed while testing on a real phone. Bigger featu
 - [x] Banner policy (1 Dec 2026): NWS Severe/Extreme and AQI ≥ threshold are banners; pinned note and "set a location" are slim banners; everything else is behind ⓘ icons; no earthquake feed.
 
 ## Proposed
+
+- [ ] **Scale to fit big screens.** On 7–11" tablets the board stays phone-sized with large empty gaps. Zoom the whole board by min(width/360dp, height/780dp) so a tablet looks like the phone board, bigger. Later: a landscape layout (transit left, weather right).
 
 - [x] **Learn each line's last and first trip.** (Done; first trips are only learned on mornings when the screen is on before the first bus.) Per stop + line + day type (weekday/Sat/Sun), remember the last arrival seen each night and the first seen each morning. Tag an arrival LAST when it is near the learned last time with nothing after it; after it passes show "No more buses tonight · first ~5:12a". No extra requests; keeps working when schedules change. Falls back to the gap rule until learned.
