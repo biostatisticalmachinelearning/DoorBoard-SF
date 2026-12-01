@@ -4,6 +4,7 @@ import doorboard.core.bart.BartEtd
 import doorboard.core.model.Banner
 import doorboard.core.model.BoardState
 import doorboard.core.model.FooterInfo
+import doorboard.core.model.Forecast
 import doorboard.core.model.Severity
 import doorboard.core.model.TransitCard
 import doorboard.core.repo.FetchStatus
@@ -12,6 +13,8 @@ import doorboard.core.settings.Settings
 import doorboard.core.sf511.StopPrediction
 import doorboard.core.transit.BartCardBuilder
 import doorboard.core.transit.StopCardBuilder
+import doorboard.core.weather.WeatherPanelBuilder
+import doorboard.core.weather.WeatherSummary
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -21,6 +24,7 @@ data class BoardInputs(
     val stops: Map<String, Fetched<List<StopPrediction>>>,
     val bart: Fetched<BartEtd>?,
     val quotaUsed: Int,
+    val weather: Fetched<Forecast>? = null,
 )
 
 /** Pure: settings + latest fetch results + time → what the board shows. */
@@ -53,6 +57,8 @@ object BoardAssembler {
         val transit = stopCards + listOfNotNull(bartCard)
 
         val results = inputs.stops.values.toList()
+        // Only use a forecast for the configured location and units.
+        val forecast = inputs.weather?.data?.takeIf { settings.location != null && it.units == settings.units }
         val banners = buildList {
             when {
                 results.any { it.status == FetchStatus.NO_KEY } ->
@@ -63,6 +69,11 @@ object BoardAssembler {
             results.filter { it.status == FetchStatus.QUOTA_LIMITED }.mapNotNull { it.retryIn }.maxOrNull()?.let { wait ->
                 add(Banner(Severity.INFO, "Next bus update in ${wait.toMinutes().coerceAtLeast(1)} min"))
             }
+            forecast?.let { f ->
+                val local = now.atZone(runCatching { ZoneId.of(f.timezone) }.getOrDefault(zone)).toLocalDateTime()
+                WeatherSummary.nowcast(f.quarterHours, local, f.units)?.let { add(Banner(Severity.ADVISORY, it)) }
+            }
+            if (settings.location == null) add(Banner(Severity.INFO, "Set a weather location to see the forecast", "Long-press ⚙ in the corner for settings"))
             settings.pinnedNote.trim().takeIf { it.isNotEmpty() }?.let { add(Banner(Severity.INFO, it)) }
         }
 
@@ -73,7 +84,7 @@ object BoardAssembler {
             isDemo = false,
             banners = banners,
             transit = transit,
-            weather = null,
+            weather = forecast?.let { WeatherPanelBuilder.build(it, settings, now) },
             footer = FooterInfo(
                 updatedAt = loaded.minOrNull(),
                 isStale = transit.any { it.isStale },
