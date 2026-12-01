@@ -32,6 +32,16 @@ class CardBuildersTest {
         assertTrue(lines.flatMap { it.arrivals }.all { it.source == TimeSource.LIVE })
     }
 
+    @Test fun `cards keep every upcoming arrival so they can be expanded`() {
+        val many = (1..6).map { i ->
+            doorboard.core.sf511.StopPrediction("9", "SAN BRUNO", "IB", "Ferry Plaza", now.plusSeconds(i * 600L), TimeSource.LIVE, "Market St & 4th St")
+        }
+        val card = StopCardBuilder.build(stop(listOf("9")), many, fetchedAt = now, now = now)
+        assertEquals(6, card.groups.single().lines.single().arrivals.size)
+        val bart = BartCardBuilder.build(BartConfig("EMBR", "Embarcadero"), etd, fetchedAt = now, now = now)
+        assertEquals(etd.estimates.size, bart.groups.flatMap { it.lines }.sumOf { it.arrivals.size })
+    }
+
     @Test fun `an empty line filter shows every line, ordered by first arrival`() {
         val card = StopCardBuilder.build(stop(emptyList()), predictions, fetchedAt = now, now = now)
         assertEquals(listOf("9", "F", "FBUS"), card.groups.single().lines.map { it.lineId })
