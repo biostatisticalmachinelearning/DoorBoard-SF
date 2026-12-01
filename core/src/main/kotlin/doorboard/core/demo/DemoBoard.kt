@@ -29,7 +29,6 @@ object DemoBoard {
     private const val BART_YELLOW = "#FFFF33"
     private const val BART_RED = "#FF0000"
     private const val BART_BLUE = "#0099CC"
-    private const val BART_GREEN = "#339933"
 
     fun build(now: Instant, zone: ZoneId): BoardState {
         fun live(vararg minutes: Long) = minutes.map { Arrival(now.plusSeconds(it * 60 + 20), TimeSource.LIVE) }
@@ -109,7 +108,6 @@ object DemoBoard {
                     lines = listOf(
                         LineDepartures("SFIA", "", "SF Airport", BART_YELLOW, live(5, 20, 35)),
                         LineDepartures("DALY", "", "Daly City", BART_BLUE, live(12, 32)),
-                        LineDepartures("BERY", "", "Berryessa", BART_GREEN, live(16)),
                     ),
                 ),
             ),
