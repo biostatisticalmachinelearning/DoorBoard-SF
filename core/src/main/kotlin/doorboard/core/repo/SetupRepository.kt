@@ -13,15 +13,14 @@ import doorboard.core.net.HttpFetcher
 import doorboard.core.net.HttpRequest
 import doorboard.core.net.HttpResult
 import doorboard.core.net.ParseException
-import doorboard.core.ratelimit.Priority
-import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.ratelimit.Sf511Throttle
 import java.time.Clock
 import java.time.Duration
 
 /** One-off lookups used by the setup wizard and settings screen. */
 class SetupRepository(
     private val http: HttpFetcher,
-    private val limiter: RateLimiter,
+    private val throttle: Sf511Throttle,
     private val cache: BodyCache,
     private val clock: Clock,
     private val transit: TransitRepository,
@@ -36,8 +35,7 @@ class SetupRepository(
         http = http,
         request = { HttpRequest("https://api.511.org/transit/operators?api_key=${enc(key.trim())}&format=json", "511") },
         noKey = key.isBlank(),
-        limiter = limiter,
-        priority = Priority.BACKGROUND,
+        throttle = throttle,
         parse = OperatorsParser::parse,
         freshFor = month,
     )
@@ -55,8 +53,7 @@ class SetupRepository(
         http = http,
         request = { HttpRequest("https://api.bart.gov/api/stn.aspx?cmd=stns&key=${enc(bartKey.trim())}&json=y", "bart") },
         noKey = bartKey.isBlank(),
-        limiter = null,
-        priority = Priority.BACKGROUND,
+        throttle = null,
         parse = BartStationsParser::parse,
         freshFor = month,
     )

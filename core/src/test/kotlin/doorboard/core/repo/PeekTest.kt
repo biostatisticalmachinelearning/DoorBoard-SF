@@ -3,8 +3,8 @@ package doorboard.core.repo
 import doorboard.core.Fixtures
 import doorboard.core.TestClock
 import doorboard.core.net.HttpResult
-import doorboard.core.ratelimit.InMemoryRequestLogStore
-import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.ratelimit.InMemoryThrottleStore
+import doorboard.core.ratelimit.Sf511Throttle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -17,7 +17,7 @@ class PeekTest {
         val clock = TestClock(Instant.parse("2026-12-01T03:55:00Z"))
         val http = FakeHttp { HttpResult.Ok(200, Fixtures.read("sf511/stopmonitoring_market_4th.json")) }
         val cache = InMemoryBodyCache()
-        val repo = TransitRepository(http, RateLimiter(InMemoryRequestLogStore(), clock), cache, clock, apiKey = { "k" })
+        val repo = TransitRepository(http, Sf511Throttle(InMemoryThrottleStore(), clock), cache, clock, apiKey = { "k" })
         assertNull(repo.peek("SF", "15643"))
         repo.stop("SF", "15643")
         clock.advanceSeconds(600)

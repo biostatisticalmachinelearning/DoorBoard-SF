@@ -6,7 +6,6 @@ import doorboard.core.alerts.NwsAlert
 import doorboard.core.alerts.NwsAlertsParser
 import doorboard.core.net.HttpFetcher
 import doorboard.core.net.HttpRequest
-import doorboard.core.ratelimit.Priority
 import doorboard.core.settings.WeatherLocation
 import java.time.Clock
 import java.time.Duration
@@ -23,14 +22,14 @@ class EnvironmentRepository(private val http: HttpFetcher, private val cache: Bo
         cache = cache, cacheKey = nwsKey(location), clock = clock, http = http,
         // NWS asks clients to identify themselves; a generic app name, never an email address.
         request = { HttpRequest("https://api.weather.gov/alerts/active?point=${location.latitude},${location.longitude}", "nws", mapOf("User-Agent" to USER_AGENT, "Accept" to "application/geo+json")) },
-        noKey = false, limiter = null, priority = Priority.BACKGROUND,
+        noKey = false, throttle = null,
         parse = NwsAlertsParser::parse, freshFor = Duration.ofMinutes(15),
     )
 
     suspend fun airQuality(location: WeatherLocation): Fetched<AirQuality> = cachedFetch(
         cache = cache, cacheKey = aqKey(location), clock = clock, http = http,
         request = { HttpRequest("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${location.latitude}&longitude=${location.longitude}&current=us_aqi,uv_index&timezone=auto", "airquality") },
-        noKey = false, limiter = null, priority = Priority.BACKGROUND,
+        noKey = false, throttle = null,
         parse = AirQualityParser::parse, freshFor = Duration.ofMinutes(60),
     )
 

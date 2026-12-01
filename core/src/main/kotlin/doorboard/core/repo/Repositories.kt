@@ -5,8 +5,7 @@ import doorboard.core.bart.BartEtdParser
 import doorboard.core.net.HttpFetcher
 import doorboard.core.net.HttpRequest
 import doorboard.core.net.HttpResult
-import doorboard.core.ratelimit.Priority
-import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.ratelimit.Sf511Throttle
 import doorboard.core.net.ParseException
 import doorboard.core.sf511.StopMonitoringParser
 import doorboard.core.sf511.StopPrediction
@@ -64,8 +63,9 @@ val MIN_REFETCH: Duration = Duration.ofSeconds(30)
 internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
 /**
- * Shared fetch-with-cache flow. When [limiter] is set, each request needs a permit at
- * [priority]; [parse] may throw [ParseException].
+ * Shared fetch-with-cache flow. When [throttle] is set (511 requests), nothing is sent while it
+ * is paused after a 429, and every answer's RateLimit-Remaining is reported to it.
+ * [parse] may throw [ParseException].
  */
 internal suspend fun <T> cachedFetch(
     cache: BodyCache,
@@ -74,8 +74,7 @@ internal suspend fun <T> cachedFetch(
     http: HttpFetcher,
     request: () -> HttpRequest?,
     noKey: Boolean,
-    limiter: RateLimiter?,
-    priority: Priority,
+    throttle: Sf511Throttle?,
     parse: (String) -> T,
     freshFor: Duration = MIN_REFETCH,
 ): Fetched<T> {
@@ -89,22 +88,24 @@ internal suspend fun <T> cachedFetch(
         return fromCache(FetchStatus.CACHED_RECENT)
     }
     if (noKey) return fromCache(FetchStatus.NO_KEY)
-    val permit = limiter?.let { it.tryAcquire(priority) ?: return fromCache(FetchStatus.QUOTA_LIMITED, retryIn = it.waitFor(priority)) }
+    throttle?.pausedFor()?.let { return fromCache(FetchStatus.QUOTA_LIMITED, retryIn = it) }
     val req = request() ?: return fromCache(FetchStatus.NO_KEY)
 
     return when (val r = http.get(req)) {
         is HttpResult.Ok -> try {
+            throttle?.onResponse(r.code, r.rateLimitRemaining)
             val data = parse(r.body)
             cache.put(cacheKey, CachedBody(r.body, now.toEpochMilli()))
             Fetched(data, now, FetchStatus.FRESH)
         } catch (e: ParseException) {
             fromCache(FetchStatus.FAILED, code = r.code)
         }
-        is HttpResult.HttpError -> fromCache(FetchStatus.FAILED, code = r.code)
-        is HttpResult.NetworkError -> {
-            if (permit != null) limiter.refund(permit)
-            fromCache(FetchStatus.FAILED)
+        is HttpResult.HttpError -> {
+            throttle?.onResponse(r.code, r.rateLimitRemaining)
+            if (r.code == 429 && throttle != null) fromCache(FetchStatus.QUOTA_LIMITED, retryIn = throttle.pausedFor(), code = 429)
+            else fromCache(FetchStatus.FAILED, code = r.code)
         }
+        is HttpResult.NetworkError -> fromCache(FetchStatus.FAILED)
     }
 }
 
@@ -114,10 +115,10 @@ internal suspend fun <T> peekCache(cache: BodyCache, key: String, parse: (String
     return Fetched(data, c.fetchedAt, FetchStatus.CACHED_RECENT)
 }
 
-/** 511 StopMonitoring for any agency, behind the cache, the 30 s rule and the rate limiter. */
+/** 511 StopMonitoring for any agency, behind the cache, the 30 s rule and the 511 throttle. */
 class TransitRepository(
     private val http: HttpFetcher,
-    private val limiter: RateLimiter,
+    private val throttle: Sf511Throttle,
     private val cache: BodyCache,
     private val clock: Clock,
     private val apiKey: suspend () -> String?,
@@ -141,8 +142,7 @@ class TransitRepository(
                 )
             },
             noKey = key.isEmpty(),
-            limiter = limiter,
-            priority = Priority.ARRIVALS,
+            throttle = throttle,
             parse = StopMonitoringParser::parse,
         )
     }
@@ -167,8 +167,7 @@ class BartRepository(
             http = http,
             request = { HttpRequest("${baseUrl}etd.aspx?cmd=etd&orig=${enc(station)}&key=${enc(key)}&json=y", source = "bart") },
             noKey = key.isEmpty(),
-            limiter = null,
-            priority = Priority.BACKGROUND,
+            throttle = null,
             parse = BartEtdParser::parse,
         )
     }

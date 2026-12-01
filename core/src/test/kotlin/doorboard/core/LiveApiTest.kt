@@ -1,8 +1,8 @@
 package doorboard.core
 
 import doorboard.core.net.OkHttpFetcher
-import doorboard.core.ratelimit.InMemoryRequestLogStore
-import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.ratelimit.InMemoryThrottleStore
+import doorboard.core.ratelimit.Sf511Throttle
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.FetchStatus
 import doorboard.core.repo.InMemoryBodyCache
@@ -28,7 +28,7 @@ class LiveApiTest {
 
     @Test fun `511 stop monitoring parses live`() = runBlocking {
         assumeTrue("SF511_API_KEY not set", key.isNotBlank())
-        val repo = TransitRepository(fetcher, RateLimiter(InMemoryRequestLogStore(), Clock.systemUTC()), InMemoryBodyCache(), Clock.systemUTC(), apiKey = { key })
+        val repo = TransitRepository(fetcher, Sf511Throttle(InMemoryThrottleStore(), Clock.systemUTC()), InMemoryBodyCache(), Clock.systemUTC(), apiKey = { key })
         val r = repo.stop("SF", "15643") // Market St & 4th St
         assertEquals(FetchStatus.FRESH, r.status)
     }
