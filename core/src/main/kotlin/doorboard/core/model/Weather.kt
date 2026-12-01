@@ -18,6 +18,7 @@ enum class WeatherIcon {
     SNOW,
 }
 
+@kotlinx.serialization.Serializable
 enum class UnitSystem(val temperature: String, val speed: String, val precipitation: String) {
     IMPERIAL("°F", "mph", "in"),
     METRIC("°C", "km/h", "mm"),
