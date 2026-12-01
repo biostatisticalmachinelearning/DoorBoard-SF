@@ -14,6 +14,9 @@ import doorboard.core.repo.BartRepository
 import doorboard.core.repo.FetchStatus
 import doorboard.core.repo.Fetched
 import doorboard.core.repo.TransitRepository
+import doorboard.core.repo.WeatherRepository
+import doorboard.core.model.UnitSystem
+import doorboard.core.settings.WeatherLocation
 import doorboard.core.settings.Settings
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -42,6 +45,7 @@ class BoardViewModel(
     private val transit: TransitRepository,
     private val bart: BartRepository,
     private val limiter: RateLimiter,
+    private val weather: WeatherRepository,
     private val clock: Clock,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
 ) : ViewModel() {
@@ -59,6 +63,12 @@ class BoardViewModel(
 
     suspend fun runWhileResumed() = coroutineScope {
         launch { countdownTicker() }
+        launch {
+            settings.filterNotNull()
+                .map { if (it.demoMode) null else it.location?.let { loc -> loc to it.units } }
+                .distinctUntilChanged()
+                .collectLatest { target -> if (target != null) weatherLoop(target.first, target.second) }
+        }
         launch {
             // Restart the refresh loop whenever the transit configuration changes.
             settings.filterNotNull()
@@ -89,6 +99,23 @@ class BoardViewModel(
         val b = s.bart?.let { bart.peek(it.station) }
         inputs.update { BoardInputs(it.stops + stops.filterKeys { k -> k !in it.stops }, it.bart ?: b, limiter.used()) }
         tick.value = clock.instant()
+    }
+
+    /** Forecast: cached 30 min by the repository, so checking every 5 min costs one request per 30. */
+    private suspend fun weatherLoop(location: WeatherLocation, units: UnitSystem) {
+        weather.peek(location, units)?.let { cached -> inputs.update { it.copy(weather = it.weather ?: cached) } }
+        while (true) {
+            for (backoff in RETRY_BACKOFF_MS + 0L) {
+                val r = weather.forecast(location, units)
+                if (r.data != null || r.status != FetchStatus.FAILED) {
+                    inputs.update { it.copy(weather = r) }
+                    break
+                }
+                if (r.httpCode != null || backoff == 0L) break
+                delay(backoff)
+            }
+            delay(WEATHER_CHECK_MS)
+        }
     }
 
     private suspend fun transitLoop(s: Settings) {
@@ -133,6 +160,7 @@ class BoardViewModel(
         const val TICK_MS = 15_000L
         const val TRANSIT_REFRESH_MS = 60_000L
         const val STAGGER_MS = 200L
+        const val WEATHER_CHECK_MS = 5 * 60_000L
         val RETRY_BACKOFF_MS = listOf(1_000L, 2_000L, 4_000L, 8_000L)
     }
 }

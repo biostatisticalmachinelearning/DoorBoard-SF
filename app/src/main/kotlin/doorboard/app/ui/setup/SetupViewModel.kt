@@ -14,6 +14,7 @@ import doorboard.core.repo.FetchStatus
 import doorboard.core.repo.Fetched
 import doorboard.core.repo.SetupRepository
 import doorboard.core.repo.TransitRepository
+import doorboard.core.repo.WeatherRepository
 import doorboard.core.settings.Settings
 import doorboard.core.settings.SettingsCodec
 import doorboard.core.settings.WeatherLocation
@@ -30,6 +31,7 @@ class SetupViewModel(
     private val setup: SetupRepository,
     private val transit: TransitRepository,
     private val bart: BartRepository,
+    private val weather: WeatherRepository,
 ) : ViewModel() {
     val settings: StateFlow<Settings?> = store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -103,7 +105,10 @@ class SetupViewModel(
             val r = bart.departures(b.station)
             lines += "BART (${b.stationName}): " + if (r.data != null && r.status != FetchStatus.FAILED) "OK" else describeFailure(r, "BART")
         } ?: lines.add("BART: not configured")
-        lines += "Weather: arrives in phase 5"
+        s.location?.let { loc ->
+            val r = weather.forecast(loc, s.units)
+            lines += "Weather (${loc.label}): " + if (r.data != null && r.status != FetchStatus.FAILED) "OK" else describeFailure(r, "Open-Meteo")
+        } ?: lines.add("Weather: no location set")
         return lines
     }
 

@@ -9,6 +9,7 @@ import doorboard.core.ratelimit.RateLimiter
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.InMemoryBodyCache
 import doorboard.core.repo.TransitRepository
+import doorboard.core.repo.WeatherRepository
 import doorboard.core.settings.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -63,7 +64,7 @@ class BoardViewModelTest {
             MutableStateFlow(settings),
             TransitRepository(http, limiter, cache, clock, apiKey = { settings.sf511Key }),
             BartRepository(http, cache, clock, apiKey = { settings.bartKey }),
-            limiter, clock, zone = { ZoneOffset.UTC },
+            limiter, WeatherRepository(http, cache, clock), clock, zone = { ZoneOffset.UTC },
         )
     }
 
