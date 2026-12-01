@@ -117,8 +117,13 @@ private fun AdvisoryPopup(popup: Popup, onDismiss: () -> Unit) {
             .clickable(interactionSource = dismiss, indication = null, onClick = onDismiss)
             .padding(16.dp),
     ) {
+        val listScroll = rememberScrollState()
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .verticalScrollbar(listScroll)
+                .verticalScroll(listScroll)
+                .padding(end = if (listScroll.maxValue > 0) 10.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(popup.title, style = BoardType.CardTitle.copy(fontSize = 20.sp), color = Color.White)
@@ -153,6 +158,7 @@ private fun AlertBubble(alert: Banner) {
             Text(alert.title, style = BoardType.Label.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
         }
         alert.detail?.let {
+            val detailScroll = rememberScrollState()
             Text(
                 it,
                 style = BoardType.Small.copy(fontSize = 15.sp, lineHeight = 20.sp),
@@ -160,7 +166,9 @@ private fun AlertBubble(alert: Banner) {
                 modifier = Modifier
                     .padding(top = 4.dp)
                     .heightIn(max = BUBBLE_DETAIL_MAX)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScrollbar(detailScroll)
+                    .verticalScroll(detailScroll)
+                    .padding(end = if (detailScroll.maxValue > 0) 10.dp else 0.dp),
             )
         }
     }
