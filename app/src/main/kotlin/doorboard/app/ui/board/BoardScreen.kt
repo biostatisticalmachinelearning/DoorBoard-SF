@@ -1,5 +1,11 @@
 package doorboard.app.ui.board
 
+import doorboard.core.display.CutoutSplit
+import androidx.core.view.ViewCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.DisposableEffect
+import android.view.View
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,15 +67,18 @@ fun BoardScreen(
     onOpenSettings: () -> Unit,
 ) {
     var popup by remember { mutableStateOf<Popup?>(null) }
-    Box(Modifier.fillMaxSize()) {
+    val split = rememberCutoutSplit()
+    Box(Modifier.fillMaxSize().background(BoardColors.Background)) {
+        Column(Modifier.fillMaxSize()) {
+        // With a camera notch, the status line sits in the strip beside it; otherwise it gets a row.
+        split?.let { NotchStatusLine(it, state, device, use24h, onOpenSettings) }
         Column(
             Modifier
                 .fillMaxSize()
-                .background(BoardColors.Background)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Header(state, device, use24h, onOpenSettings)
+            if (split == null) Header(state, device, use24h, onOpenSettings)
             BannerStack(state.banners)
             val scroll = rememberScrollState()
             Box(Modifier.weight(1f)) {
@@ -85,6 +94,7 @@ fun BoardScreen(
             state.weather?.let { w ->
                 WeatherSection(w, use24h, onAlertsClick = { popup = Popup("Weather", w.alerts, BoardColors.InfoBoxBg, BoardColors.Rain) })
             }
+        }
         }
         popup?.let { p -> AdvisoryPopup(p, onDismiss = { popup = null }) }
     }
@@ -155,6 +165,88 @@ private fun MoreBelowHint(modifier: Modifier = Modifier) {
         contentAlignment = Alignment.BottomCenter,
     ) {
         Text("more ↓", style = BoardType.Small, color = BoardColors.TextSecondary)
+    }
+}
+
+/** Finds a camera cutout at the top of the screen and how to split the status line around it. */
+@Composable
+private fun rememberCutoutSplit(): CutoutSplit? {
+    val view = LocalView.current
+    var split by remember { mutableStateOf<CutoutSplit?>(null) }
+    DisposableEffect(view) {
+        fun update() {
+            val cutout = ViewCompat.getRootWindowInsets(view)?.displayCutout
+            val rect = cutout?.boundingRects?.firstOrNull { it.top == 0 }
+            split = CutoutSplit.compute(view.rootView.width, rect?.left, rect?.right, rect?.top, rect?.bottom)
+        }
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
+        view.addOnLayoutChangeListener(listener)
+        update()
+        onDispose { view.removeOnLayoutChangeListener(listener) }
+    }
+    return split
+}
+
+/** The status line in the strip beside the notch: time and date left; updated, battery, ⚙ right. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NotchStatusLine(split: CutoutSplit, state: BoardState, device: DeviceStatus, use24h: Boolean, onOpenSettings: () -> Unit) {
+    val density = LocalDensity.current
+    val local = state.now.atZone(state.zone)
+    with(density) {
+        Row(Modifier.fillMaxWidth().height(split.height.toDp()), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.width(split.leftWidth.toDp()).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (use24h) local.format(DateTimeFormatter.ofPattern("HH:mm")) else local.format(DateTimeFormatter.ofPattern("h:mm", Locale.US)),
+                    style = BoardType.Clock.copy(fontSize = 20.sp, lineHeight = 22.sp),
+                    color = BoardColors.TextPrimary,
+                    maxLines = 1,
+                )
+                Text(
+                    local.format(DateTimeFormatter.ofPattern("EEE d", Locale.getDefault())),
+                    style = BoardType.Small.copy(fontSize = 13.sp),
+                    color = BoardColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+            Spacer(Modifier.width(split.gap.toDp()))
+            Row(
+                Modifier.width(split.rightWidth.toDp()).padding(end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                if (state.isDemo) {
+                    Pill("DEMO", BoardColors.AdvisoryBg, BoardColors.AdvisoryText)
+                } else {
+                    Text(
+                        state.footer.updatedAt?.let { "↻ ${formatClock(it, state.zone, use24h)}" } ?: "↻ …",
+                        style = BoardType.Small.copy(fontSize = 12.sp),
+                        color = if (state.footer.isStale) BoardColors.Stale else BoardColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                device.batteryPercent?.let { pct ->
+                    val low = pct < 20 && !device.charging
+                    Text(
+                        (if (device.charging) " ⚡" else "  ") + "$pct%",
+                        style = BoardType.Small.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        color = if (low) BoardColors.Stale else BoardColors.TextSecondary,
+                        maxLines = 1,
+                    )
+                }
+                // Long-press only, so a passing tap can't open settings.
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(split.height.toDp()).combinedClickable(onClick = {}, onLongClick = onOpenSettings),
+                ) {
+                    Text("⚙", style = BoardType.Label.copy(fontSize = 16.sp), color = BoardColors.TextMuted)
+                }
+            }
+        }
     }
 }
 

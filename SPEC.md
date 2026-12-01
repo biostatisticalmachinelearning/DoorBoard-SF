@@ -153,7 +153,7 @@ Whatever the input, store latitude/longitude **rounded to 2 decimals (~1 km)**, 
 
 Portrait, dark theme, large type readable from 1.5 m. Arrival minutes ≥ 28 sp, labels ≥ 16 sp. Immersive mode (bars hidden).
 
-1. **Header** (one short line): time, date, "Updated 9:13p" (red when transit data is over 3 min old); on the right, battery % (red below 20%, bolt while charging), the 511 count "12/60" (red at 55), and the settings ⚙ (**long-press** opens settings). No footer: data credits (511.org, BART, Open-Meteo CC BY 4.0, NWS) are in Settings → About.
+1. **Status line.** On phones with a camera notch at the top, it sits in the strip beside the notch (split around the cutout reported by Android): time and short date ("Mon 30") on the left; "↻ 10:21p" (last update, red when stale), battery and ⚙ on the right. Without a usable top cutout it gets its own row: time, date, "Updated 9:13p" (red when transit data is over 3 min old); on the right, battery % (red below 20%, bolt while charging), the 511 count "12/60" (red at 55), and the settings ⚙ (**long-press** opens settings). No footer: data credits (511.org, BART, Open-Meteo CC BY 4.0, NWS) are in Settings → About.
 2. **Banners** (only when present, stacked, newest/most severe first, at most 3 then "+N more"):
    - Only two things are banners: "Set a weather location" (no weather card yet) and the pinned note.
    - Everything else lives behind an ⓘ on its card: transit advisories, the 511 limit, a missing or rejected 511 key (red ⓘ on each 511 card), and "Rain starting/stopping in ~N min" (blue ⓘ and blue outline on the weather card). NWS alerts and bad air quality will join the weather card's ⓘ.

@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
@@ -72,6 +75,7 @@ fun SettingsScreen(vm: SetupViewModel, onClose: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(BoardColors.Background)
+            .windowInsetsPadding(WindowInsets.displayCutout)
             .imePadding()
             .padding(horizontal = 16.dp),
     ) {
