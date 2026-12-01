@@ -31,6 +31,8 @@ data class CurrentWeather(
     val windSpeed: Double,
     val windGust: Double,
     val isDay: Boolean,
+    /** When this reading applies (local to the forecast location). */
+    val time: LocalDateTime? = null,
 )
 
 data class HourForecast(

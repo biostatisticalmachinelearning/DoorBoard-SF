@@ -1,5 +1,8 @@
 package doorboard.app.ui.board
 
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsets
 import doorboard.core.display.BoardScale
 import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.CompositionLocalProvider
@@ -76,7 +79,9 @@ fun BoardScreen(
     onOpenSettings: () -> Unit,
 ) {
     val split = rememberCutoutSplit()
-    BoxWithConstraints(Modifier.fillMaxSize().background(BoardColors.Background)) {
+    // A cutout we can't put the status line beside (corner punch-hole): keep the board below it.
+    val safeTop = if (split == null) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier
+    BoxWithConstraints(Modifier.fillMaxSize().background(BoardColors.Background).then(safeTop)) {
         val base = LocalDensity.current
         val reference = if (split != null) BoardScale.REFERENCE_HEIGHT_DP else BoardScale.REFERENCE_HEIGHT_NO_NOTCH_DP
         val scale = BoardScale.factor(maxWidth.value, maxHeight.value, reference)
