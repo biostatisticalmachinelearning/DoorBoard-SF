@@ -1,9 +1,22 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+/**
+ * Release signing comes from private/keystore.properties (git-ignored) or, on CI, from the
+ * DOORBOARD_KEYSTORE / DOORBOARD_KEYSTORE_PASSWORD / DOORBOARD_KEY_ALIAS / DOORBOARD_KEY_PASSWORD
+ * environment variables. Without either, release builds are left unsigned.
+ */
+val signingProps = Properties().apply {
+    val f = rootProject.file("private/keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingValue(prop: String, env: String): String? = signingProps.getProperty(prop) ?: System.getenv(env)
 
 android {
     namespace = "doorboard.app"
@@ -17,8 +30,28 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        val store = signingValue("storeFile", "DOORBOARD_KEYSTORE")
+        if (store != null) {
+            create("release") {
+                storeFile = rootProject.file(store)
+                storePassword = signingValue("storePassword", "DOORBOARD_KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "DOORBOARD_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "DOORBOARD_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            // Dev builds install alongside the release: separate app, separate settings.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-dev"
+            resValue("string", "app_name", "DoorBoard dev")
+        }
         release {
+            signingConfig = signingConfigs.findByName("release")
+            resValue("string", "app_name", "DoorBoard")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -33,6 +66,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     testOptions {

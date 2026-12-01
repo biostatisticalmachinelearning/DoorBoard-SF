@@ -6,7 +6,9 @@ Known issues and small fixes noticed while testing on a real phone. Bigger featu
 
 - [x] **Setup: "Key works ✓" is hidden behind the keyboard.** (Save, Save & test, Look up and Find now close the keyboard.) After tapping *Save & test* on the 511 key step, the result line sits under the on-screen keyboard. Hide the keyboard on tap, or scroll the result into view.
 - [x] **Board: unused strip under the camera notch.** (Status line now lives there.) Android keeps the app below the notch (a black bar at the top on phones like the A20e). Allow drawing into the cutout and keep the header clear of the notch.
-- [ ] **Board: first launch after install shows black for several seconds** (debug build on a slow phone). Check a release build; consider a baseline profile.
+- [x] **Board: first launch after install shows black for several seconds.** Release build (1.5 MB, R8) starts in about a second on the A20e.
+
+- [ ] **Transit priority right after setup or import.** The "transit first" signal fires while the wizard has no stops, so on the first load after setup/import weather and NWS may go before the 511 requests. Reset the signal when the transit configuration changes.
 
 ## To verify
 
