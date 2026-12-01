@@ -1,0 +1,1 @@
+{"ServiceDelivery": {"ResponseTimestamp": "2026-12-01T09:00:00Z", "ProducerRef": "SF", "Status": true, "StopMonitoringDelivery": {"version": "1.4", "ResponseTimestamp": "2026-12-01T09:00:00Z", "Status": true, "MonitoredStopVisit": []}}}

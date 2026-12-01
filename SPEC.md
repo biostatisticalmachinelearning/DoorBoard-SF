@@ -65,7 +65,7 @@ The phone sits with DoorBoard on screen, no screen lock, system screen timeout o
 
 ## Data sources
 
-All URLs are expectations. **Write parsers against real responses:** before writing each parser, fetch one live sample, save it as a test fixture with any key replaced by `REDACTED`. 511 tests read the key from the environment variable `SF511_API_KEY` and are skipped if it isn't set.
+**Write parsers against real responses:** before writing each parser, fetch one live sample, save it as a test fixture (under `core/src/test/resources/fixtures/`) with any key replaced by `REDACTED`. `LiveApiTest` calls the real APIs only when `DOORBOARD_LIVE_TESTS=1` (and, for 511, `SF511_API_KEY`) are set, since every run spends 511 quota.
 
 ### 1. 511 Stop Monitoring (any agency)
 
@@ -75,18 +75,20 @@ GET https://api.511.org/transit/StopMonitoring?api_key={KEY}&agency={AGENCY}&sto
 
 - Try `https` first; if it fails, allow cleartext for `api.511.org` only, through a network security config.
 - **The body starts with a UTF-8 byte-order mark.** Strip it before parsing.
-- Path: `ServiceDelivery.StopMonitoringDelivery.MonitoredStopVisit[]` → `MonitoredVehicleJourney` with `LineRef`, `DirectionRef`, `PublishedLineName`, `DestinationName`, `Monitored`, `VehicleLocation`, `MonitoredCall.ExpectedArrivalTime` / `AimedArrivalTime`. `StopMonitoringDelivery` may be an object or an array.
-- **Live vs scheduled:** an arrival is *live* when `Monitored` is true and `ExpectedArrivalTime` is present; otherwise it is *scheduled* (use `AimedArrivalTime`). Confirm the exact signal against live samples.
+- Path: `ServiceDelivery.StopMonitoringDelivery.MonitoredStopVisit[]` → `MonitoredVehicleJourney` with `LineRef`, `DirectionRef`, `PublishedLineName`, `DestinationName`, `Monitored`, `VehicleLocation`, `MonitoredCall.ExpectedArrivalTime` / `AimedArrivalTime` / `DestinationDisplay` / `StopPointName`. `StopMonitoringDelivery` may be an object or an array.
+- **Verified against live responses (Nov 2026):** the route *number* for the badge is `LineRef` ("9", "N"); `PublishedLineName` is the route *name* ("SAN BRUNO"). Prefer `MonitoredCall.DestinationDisplay` ("Ferry Plaza") over `DestinationName` (a stop name). Destinations may contain a backtick for an apostrophe ("Fisherman`s Wharf"). Current responses had no byte-order mark, but strip one if present. Predictions reach up to ~3 hours ahead on infrequent lines.
+- **Live vs scheduled:** an arrival is *live* when `Monitored` is true and `ExpectedArrivalTime` is present; otherwise it is *scheduled* (use `AimedArrivalTime`).
 - Minutes = floor((arrival − now) / 60 s). "Now" for 0; drop arrivals more than a minute in the past. Keep up to 3 per line per stop, filtered to the lines chosen for that stop.
 
-### 2. 511 stop timetable (last bus / lines at a stop)
+### 2. Last trip and end of service (inferred, no extra requests)
 
-```
-GET https://api.511.org/transit/stoptimetable?api_key={KEY}&operatorref={AGENCY}&monitoringref={STOP}&format=json
-```
+511's timetable endpoints proved unreliable in testing: `stoptimetable` returns `Status: false` with no visits for Muni, and the per-line `timetable` (≈700 KB) only listed Saturday/Sunday patterns and sometimes timed out (HTTP 504). So last service is inferred from StopMonitoring itself:
 
-- Fetched once per service day per stop (service day runs until ~3 am) and cached.
-- Gives the last scheduled departure per line, and the list of lines serving the stop (used by the setup wizard).
+- If a line's next arrival is ≥ 90 minutes away: "Ended · resumes {time}".
+- If an arrival is followed by a gap of ≥ 90 minutes: it gets the LAST tag and later trips are hidden.
+- A lone arrival with nothing after it is not tagged (the prediction horizon may simply end).
+- To verify with a late-night sample after the 10 pm lines stop; adjust `LastService.GAP_MINUTES` if needed.
+- The setup wizard lists a stop's lines from a live StopMonitoring call.
 
 ### 3. 511 service alerts
 
@@ -96,15 +98,15 @@ GET https://api.511.org/transit/servicealerts?api_key={KEY}&agency={AGENCY}&form
 
 - One request per configured agency, at most every 15 minutes while awake.
 - Keep alerts whose informed entities match a configured stop, or a configured line at that agency, and that are active now.
-- Confirm the JSON shape against a live sample. If only protobuf is offered, ask before adding a protobuf dependency.
+- Verified: `format=json` returns JSON (GTFS-RT shape), so no protobuf dependency is needed.
 
 ### 4. 511 operators (setup only)
 
-`GET https://api.511.org/transit/operators?api_key={KEY}&format=json`, which supplies the agency picker in setup. Cached for 30 days.
+`GET https://api.511.org/transit/operators?api_key={KEY}&format=json`, which supplies the agency picker in setup. Cached for 30 days. The response is an array of `{Id, Name, ShortName, Monitored, PrimaryMode}`; list only operators with `Monitored: true`, and hide internal ones (ids starting with `5`, and `RG`).
 
 ### 5. BART legacy API (no 511 quota)
 
-- Departures: `https://api.bart.gov/api/etd.aspx?cmd=etd&orig={STN}&key={BART_KEY}&json=y`. Path `root.station[0].etd[]`, with `destination`, `abbreviation`, `estimate[]` having `minutes` (number-as-string or `"Leaving"`), `direction`, `platform`, `length`, `hexcolor`. Group by direction then destination, up to 3 times each, colour dot from `hexcolor`. All BART estimates are live.
+- Departures: `https://api.bart.gov/api/etd.aspx?cmd=etd&orig={STN}&key={BART_KEY}&json=y`. Path `root.station[0].etd[]`, with `destination`, `abbreviation`, `estimate[]` having `minutes` (number-as-string or `"Leaving"`), `direction`, `platform`, `length`, `hexcolor`, `cancelflag`, `delay`. Group by direction then destination, up to 3 times each, colour dot from the first train's `hexcolor` (one destination can mix line colours). Drop trains with `cancelflag` "1". All BART estimates are live; arrival time = fetch time + minutes.
 - Stations: `cmd=stns` (setup picker, cached 30 days).
 - Advisories: `https://api.bart.gov/api/bsa.aspx?cmd=bsa&key={KEY}&json=y`. These are system-wide, every 15 min. Ignore "No delays reported".
 - Schedule: `sched.aspx?cmd=stnsched&orig={STN}` once per service day, used for last train per destination and first train when closed.
@@ -135,7 +137,7 @@ GET https://api.open-meteo.com/v1/forecast?latitude={LAT}&longitude={LON}
 
 ### 9. Bike share (GBFS, optional, off by default)
 
-Configurable discovery URL, default Bay Wheels `https://gbfs.baywheels.com/gbfs/2.3/gbfs.json`. Read the `station_status` and `station_information` URLs from it; don't hard-code them. Show classic bikes, e-bikes and open docks at one chosen station. Refresh every 2 min while awake.
+Configurable discovery URL, default Bay Wheels `https://gbfs.baywheels.com/gbfs/2.3/gbfs.json` (it currently redirects to `gbfs.lyft.com`; follow redirects). Read the `station_status` and `station_information` URLs from it; don't hard-code them. Show classic bikes, e-bikes and open docks at one chosen station. Refresh every 2 min while awake.
 
 ### 10. Geocoding (setup only)
 

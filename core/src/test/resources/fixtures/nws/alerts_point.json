@@ -1,0 +1,114 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "@vocab": "https://api.weather.gov/ontology#"
+        }
+    ],
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.e9e28e2653a0f27fa04391883214410f20e7e93f.001.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.e9e28e2653a0f27fa04391883214410f20e7e93f.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.e9e28e2653a0f27fa04391883214410f20e7e93f.001.1",
+                "areaDesc": "San Francisco; Coastal North Bay Including Point Reyes National Seashore; San Francisco Peninsula Coast; Northern Monterey Bay; Southern Monterey Bay and Big Sur Coast",
+                "geocode": {
+                    "SAME": [
+                        "006075",
+                        "006041",
+                        "006097",
+                        "006081",
+                        "006087",
+                        "006053"
+                    ],
+                    "UGC": [
+                        "CAZ006",
+                        "CAZ505",
+                        "CAZ509",
+                        "CAZ529",
+                        "CAZ530"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/CAZ006",
+                    "https://api.weather.gov/zones/forecast/CAZ505",
+                    "https://api.weather.gov/zones/forecast/CAZ509",
+                    "https://api.weather.gov/zones/forecast/CAZ529",
+                    "https://api.weather.gov/zones/forecast/CAZ530"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.1018485aba3010f86a8c6595bf351e1c0b934ed4.001.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.1018485aba3010f86a8c6595bf351e1c0b934ed4.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-11-29T19:12:00-08:00"
+                    }
+                ],
+                "sent": "2026-11-30T08:42:00-08:00",
+                "effective": "2026-11-30T08:42:00-08:00",
+                "onset": "2026-11-30T08:42:00-08:00",
+                "expires": "2026-12-02T21:00:00-08:00",
+                "ends": "2026-12-02T21:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Beach Hazards Statement",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS San Francisco CA",
+                "headline": "Beach Hazards Statement issued November 30 at 8:42AM PST until December 2 at 9:00PM PST by NWS San Francisco CA",
+                "description": "* WHAT...An increased risk for sneaker waves and strong rip\ncurrents with breaking waves of 15 to 20 ft.\n\n* WHERE...Pacific Coast beaches.\n\n* WHEN...Through 9 PM Wednesday.\n\n* IMPACTS...Waves can sweep across the shoreline without\nwarning, pulling people into the sea from beaches, jetties,\nand rocks.",
+                "instruction": "Stay off of jetties, piers, rocks, and other waterside\ninfrastructure. Remain out of the water to avoid hazardous surf\nand NEVER turn your back on the ocean. Monitor local weather,\nsurf and tide forecasts at www.weather.gov/mtr.",
+                "response": "Avoid",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "CFWMTR"
+                    ],
+                    "WMOidentifier": [
+                        "WHUS46 KMTR 301642"
+                    ],
+                    "NWSheadline": [
+                        "BEACH HAZARDS STATEMENT NOW IN EFFECT THROUGH WEDNESDAY EVENING"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.EXT.KMTR.BH.S.0027.000000T0000Z-261203T0500Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-02T21:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.2d5abedbcefae01ea0a07652d007aaa3a4dce0f7.004.1,2026-11-29T16:39:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.2d5abedbcefae01ea0a07652d007aaa3a4dce0f7.002.2,2026-11-29T16:39:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.2d5abedbcefae01ea0a07652d007aaa3a4dce0f7.001.2,2026-11-29T16:39:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.feed9223f4e1f0aa6fa02bd51c5e84bfba59facf.004.1,2026-11-28T23:35:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.feed9223f4e1f0aa6fa02bd51c5e84bfba59facf.002.2,2026-11-28T23:35:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.feed9223f4e1f0aa6fa02bd51c5e84bfba59facf.001.2,2026-11-28T23:35:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.f1fb30ffdb9b389aba4c6803a10976e1e61c62cc.003.2,2026-11-28T15:40:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.f1fb30ffdb9b389aba4c6803a10976e1e61c62cc.002.2,2026-11-28T15:40:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.f1fb30ffdb9b389aba4c6803a10976e1e61c62cc.001.2,2026-11-28T15:40:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.4ff0cef8f3d09ee7eff5064e0d1bb3e918721b3e.001.2,2026-11-28T15:42:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.4ff0cef8f3d09ee7eff5064e0d1bb3e918721b3e.003.2,2026-11-28T15:42:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.4ff0cef8f3d09ee7eff5064e0d1bb3e918721b3e.002.2,2026-11-28T15:42:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.909f754997d30e6b795438daef4d2de622e40ed8.003.1,2026-11-28T12:40:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.909f754997d30e6b795438daef4d2de622e40ed8.002.1,2026-11-28T12:40:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.909f754997d30e6b795438daef4d2de622e40ed8.001.1,2026-11-28T12:40:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "BHS"
+                    ]
+                }
+            }
+        }
+    ],
+    "title": "Current watches, warnings, and advisories for 37.79 N, 122.4 W",
+    "updated": "2026-12-01T03:57:40+00:00"
+}
