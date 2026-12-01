@@ -1,6 +1,7 @@
 package doorboard.app.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import doorboard.core.ratelimit.ThrottleState
 import doorboard.core.repo.CachedBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +14,6 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.time.Instant
 
 class DataStoreStoresTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -22,12 +22,12 @@ class DataStoreStoresTest {
 
     @After fun tearDown() = scope.cancel()
 
-    @Test fun `request log round-trips`() = runBlocking {
-        val log = DataStoreRequestLog(store)
-        assertEquals(emptyList<Instant>(), log.read())
-        val times = listOf(Instant.parse("2026-12-01T16:00:00Z"), Instant.parse("2026-12-01T16:00:30.250Z"))
-        log.write(times)
-        assertEquals(times, log.read())
+    @Test fun `throttle state round-trips`() = runBlocking {
+        val throttle = DataStoreThrottleStore(store)
+        assertEquals(ThrottleState(), throttle.load())
+        val state = ThrottleState(recent = listOf(41, 38, 12), strikes = 1, pausedUntilMillis = 1_764_604_800_000)
+        throttle.save(state)
+        assertEquals(state, throttle.load())
     }
 
     @Test fun `body cache round-trips and misses cleanly`() = runBlocking {

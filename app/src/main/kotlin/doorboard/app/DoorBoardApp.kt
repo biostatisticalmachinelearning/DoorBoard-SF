@@ -5,11 +5,11 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.preferencesDataStore
 import doorboard.app.data.DataStoreBodyCache
-import doorboard.app.data.DataStoreRequestLog
+import doorboard.app.data.DataStoreThrottleStore
 import doorboard.app.data.DataStoreServiceHours
 import doorboard.app.data.SettingsStore
 import doorboard.core.net.OkHttpFetcher
-import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.ratelimit.Sf511Throttle
 import doorboard.core.repo.AlertsRepository
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.EnvironmentRepository
@@ -37,15 +37,16 @@ class AppContainer(context: Context) {
     /** Logs source + outcome only, under DoorBoard.Net, so we can confirm nothing runs with the screen off. */
     val http = OkHttpFetcher(okHttp, { source, message -> Log.i(NET_TAG, "$source $message") }, clock)
 
-    val limiter = RateLimiter(DataStoreRequestLog(store), clock)
+    /** Paces 511 from its RateLimit-Remaining header; pauses after a 429. */
+    val throttle = Sf511Throttle(DataStoreThrottleStore(store), clock)
     private val cache = DataStoreBodyCache(store)
-    val transit = TransitRepository(http, limiter, cache, clock, apiKey = { settingsStore.current().sf511Key })
+    val transit = TransitRepository(http, throttle, cache, clock, apiKey = { settingsStore.current().sf511Key })
     val bart = BartRepository(http, cache, clock, apiKey = { settingsStore.current().bartKey })
-    val setup = SetupRepository(http, limiter, cache, clock, transit)
+    val setup = SetupRepository(http, throttle, cache, clock, transit)
     val weather = WeatherRepository(http, cache, clock)
     val serviceHours = DataStoreServiceHours(store)
     val environment = EnvironmentRepository(http, cache, clock)
-    val alerts = AlertsRepository(http, limiter, cache, clock, sf511Key = { settingsStore.current().sf511Key }, bartKey = { settingsStore.current().bartKey })
+    val alerts = AlertsRepository(http, throttle, cache, clock, sf511Key = { settingsStore.current().sf511Key }, bartKey = { settingsStore.current().bartKey })
 
     companion object {
         const val NET_TAG = "DoorBoard.Net"
