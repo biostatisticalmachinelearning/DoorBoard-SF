@@ -1,0 +1,57 @@
+package doorboard.core.alerts
+
+import doorboard.core.Fixtures
+import doorboard.core.model.Severity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+
+class WeatherAlertsTest {
+    private val now = Instant.parse("2026-12-01T04:00:00Z")
+
+    @Test fun `parses a real NWS alert`() {
+        val a = NwsAlertsParser.parse(Fixtures.read("nws/alerts_point.json")).single()
+        assertEquals("Beach Hazards Statement", a.event)
+        assertEquals("Moderate", a.severity)
+        assertEquals(Instant.parse("2026-12-03T05:00:00Z"), a.ends)
+        assertTrue(a.description.startsWith("* WHAT...An increased risk for sneaker waves"))
+    }
+
+    private fun alert(event: String, severity: String, ends: String = "2026-12-01T10:00:00Z", status: String = "Actual") =
+        NwsAlert("id-$event", event, severity, "Immediate", "$event in effect", "Details.", "Move to high ground.", Instant.parse("2026-12-01T03:00:00Z"), Instant.parse(ends), status)
+
+    @Test fun `severe and extreme alerts are banners, the rest go behind the weather icon`() {
+        val split = NwsAlerts.split(listOf(alert("Tsunami Warning", "Extreme"), alert("Red Flag Warning", "Severe"), alert("Wind Advisory", "Moderate"), alert("Frost Advisory", "Minor")), now)
+        assertEquals(listOf("Tsunami Warning", "Red Flag Warning"), split.banners.map { it.title })
+        assertTrue(split.banners.all { it.severity == Severity.WARNING })
+        assertEquals(listOf("Wind Advisory", "Frost Advisory"), split.cardItems.map { it.title })
+        assertTrue(split.cardItems.all { it.severity == Severity.ADVISORY })
+    }
+
+    @Test fun `banner detail carries the instruction`() {
+        val b = NwsAlerts.split(listOf(alert("Tsunami Warning", "Extreme")), now).banners.single()
+        assertTrue(b.detail!!.contains("Move to high ground."))
+    }
+
+    @Test fun `expired alerts and test messages are dropped`() {
+        val split = NwsAlerts.split(listOf(alert("Tsunami Warning", "Extreme", ends = "2026-12-01T03:30:00Z"), alert("Tornado Warning", "Extreme", status = "Test")), now)
+        assertTrue(split.banners.isEmpty() && split.cardItems.isEmpty())
+    }
+
+    @Test fun `parses air quality`() {
+        val aq = AirQualityParser.parse(Fixtures.read("openmeteo/airquality.json"))
+        assertEquals(40, aq.usAqi)
+    }
+
+    @Test fun `air quality banner at the threshold, with the EPA category`() {
+        assertNull(AirQuality(99, null).banner(100))
+        val b = AirQuality(152, null).banner(100)!!
+        assertEquals(Severity.ADVISORY, b.severity)
+        assertEquals("Air quality: AQI 152, unhealthy", b.title)
+        assertEquals("Air quality: AQI 105, unhealthy for sensitive groups", AirQuality(105, null).banner(100)!!.title)
+        assertEquals("Air quality: AQI 230, very unhealthy", AirQuality(230, null).banner(100)!!.title)
+        assertNull(AirQuality(null, null).banner(100))
+    }
+}

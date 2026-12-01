@@ -12,6 +12,7 @@ import doorboard.core.model.BoardState
 import doorboard.core.ratelimit.RateLimiter
 import doorboard.core.repo.AlertsRepository
 import doorboard.core.repo.BartRepository
+import doorboard.core.repo.EnvironmentRepository
 import doorboard.core.repo.FetchStatus
 import doorboard.core.repo.Fetched
 import doorboard.core.repo.TransitRepository
@@ -62,6 +63,7 @@ class BoardViewModel(
     private val clock: Clock,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
     private val hoursStore: ServiceHoursStorage = InMemoryServiceHoursStorage(),
+    private val environment: EnvironmentRepository? = null,
 ) : ViewModel() {
     private val hoursLock = Mutex()
     val settings: StateFlow<Settings?> = settingsFlow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -110,6 +112,30 @@ class BoardViewModel(
                     if (target == null) inputs.update { it.copy(transitAlerts = emptyMap(), bartAdvisories = null) }
                     else alertsLoop(target, transitReady)
                 }
+        }
+        launch {
+            settings.filterNotNull()
+                .map { s -> if (s.demoMode) null else s.location?.let { it to s.weatherAlerts } }
+                .distinctUntilChanged()
+                .collectLatest { target ->
+                    if (target == null) inputs.update { it.copy(nwsAlerts = null, airQuality = null) }
+                    else environmentLoop(target.first, target.second, transitReady)
+                }
+        }
+    }
+
+    /**
+     * NWS alerts (every 15 min) and air quality (hourly), for the weather location, after transit.
+     * Checked every 5 minutes while the screen is on; the repository cache limits requests.
+     */
+    private suspend fun environmentLoop(location: WeatherLocation, nws: Boolean, transitReady: CompletableDeferred<Unit>) {
+        val env = environment ?: return
+        inputs.update { it.copy(nwsAlerts = if (nws) env.peekNws(location) else null, airQuality = env.peekAirQuality(location)) }
+        withTimeoutOrNull(WEATHER_MAX_WAIT_MS) { transitReady.await() }
+        while (true) {
+            if (nws) env.nwsAlerts(location).let { r -> if (r.data != null) inputs.update { it.copy(nwsAlerts = r) } }
+            env.airQuality(location).let { r -> if (r.data != null) inputs.update { it.copy(airQuality = r) } }
+            delay(ALERTS_CHECK_MS)
         }
     }
 

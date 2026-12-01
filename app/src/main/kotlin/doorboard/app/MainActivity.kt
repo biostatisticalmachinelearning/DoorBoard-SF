@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             DoorBoardTheme {
                 val boardVm: BoardViewModel = viewModel(factory = viewModelFactory {
-                    initializer { BoardViewModel(c.settingsStore.settings, c.transit, c.bart, c.limiter, c.weather, c.alerts, c.clock, hoursStore = c.serviceHours) }
+                    initializer { BoardViewModel(c.settingsStore.settings, c.transit, c.bart, c.limiter, c.weather, c.alerts, c.clock, hoursStore = c.serviceHours, environment = c.environment) }
                 })
                 val setupVm: SetupViewModel = viewModel(factory = viewModelFactory {
                     initializer { SetupViewModel(c.settingsStore, c.setup, c.transit, c.bart, c.weather, c.limiter) }
