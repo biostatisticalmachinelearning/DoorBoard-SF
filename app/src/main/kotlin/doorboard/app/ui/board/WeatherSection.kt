@@ -1,6 +1,7 @@
 package doorboard.app.ui.board
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,11 +29,14 @@ import doorboard.core.weather.WeatherCodes
 import kotlin.math.roundToInt
 
 @Composable
-fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Modifier) {
+fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Modifier, onAlertsClick: () -> Unit = {}) {
+    val hasAlerts = panel.alerts.isNotEmpty()
     Column(
         modifier
             .fillMaxWidth()
             .background(BoardColors.Surface, RoundedCornerShape(12.dp))
+            // Rain soon: a blue outline and a blue ⓘ, so it's noticed without a banner.
+            .then(if (hasAlerts) Modifier.border(2.dp, BoardColors.Rain, RoundedCornerShape(12.dp)) else Modifier)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         // Line 1: now.
@@ -47,6 +51,7 @@ fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Mo
                     color = BoardColors.TextSecondary,
                 )
             }
+            if (hasAlerts) AlertIcon(onClick = onAlertsClick, color = BoardColors.Rain)
         }
         // Line 2: summaries, with the rain jacket chip when it's needed.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {

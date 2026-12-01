@@ -155,9 +155,8 @@ Portrait, dark theme, large type readable from 1.5 m. Arrival minutes ≥ 28 sp,
 
 1. **Header** (one short line): time, date, "Updated 9:13p" (red when transit data is over 3 min old); on the right, battery % (red below 20%, bolt while charging), the 511 count "12/60" (red at 55), and the settings ⚙ (**long-press** opens settings). No footer: data credits (511.org, BART, Open-Meteo CC BY 4.0, NWS) are in Settings → About.
 2. **Banners** (only when present, stacked, newest/most severe first, at most 3 then "+N more"):
-   - Red: an NWS warning, a missing or rejected 511 key.
-   - Amber: NWS advisory/watch, AQI above the threshold (default 100), "Rain starting in ~20 min".
-   - Transit service advisories are **not** banners: they live on their card (see below).
+   - Only two things are banners: "Set a weather location" (no weather card yet) and the pinned note.
+   - Everything else lives behind an ⓘ on its card: transit advisories, the 511 limit, a missing or rejected 511 key (red ⓘ on each 511 card), and "Rain starting/stopping in ~N min" (blue ⓘ and blue outline on the weather card). NWS alerts and bad air quality will join the weather card's ⓘ.
    - Neutral: street sweeping / trash reminder, pinned note.
 3. **Transit** (about 55% of the height), as cards in the configured order:
    - Each stop card: label and direction; one row per line with a route badge, destination and up to three times: `3 · 11 · 19 min`.
@@ -217,6 +216,10 @@ Everything in the wizard, editable, plus:
 ### Demo mode
 
 Realistic fake data for every card and banner, clearly labelled "DEMO" in the header. Used to try the app without a key and for README screenshots.
+
+## Brightness
+
+While DoorBoard is on screen it sets its own window brightness (no permission, nothing in the background): **Brightness, middle of the day** (default 90%) from two hours after sunrise until sunset at the weather location, and **Brightness, morning & night** (default 60%) otherwise; 9 am–5 pm when sun times aren't known.
 
 ## Manifest and Android details
 

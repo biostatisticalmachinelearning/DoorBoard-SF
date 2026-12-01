@@ -108,6 +108,9 @@ fun SettingsScreen(vm: SetupViewModel, onClose: () -> Unit) {
             Stepper("Windy when gusts ≥", s.windyGust.toInt(), 5..80, { v -> vm.update { it.copy(windyGust = v.toDouble()) } }, suffix = " ${s.units.speed}")
             Stepper("Air quality banner at AQI", s.aqiThreshold, 50..300, { v -> vm.update { it.copy(aqiThreshold = v) } }, step = 10)
             Stepper("UV chip at index", s.uvThreshold, 1..11, { v -> vm.update { it.copy(uvThreshold = v) } })
+            Stepper("Brightness, middle of the day", s.dayBrightness, 10..100, { v -> vm.update { it.copy(dayBrightness = v) } }, step = 5, suffix = "%")
+            Stepper("Brightness, morning & night", s.nightBrightness, 10..100, { v -> vm.update { it.copy(nightBrightness = v) } }, step = 5, suffix = "%")
+            Hint("Middle of the day runs from two hours after sunrise until sunset at your weather location.")
         }
         item {
             SectionTitle("Alerts")

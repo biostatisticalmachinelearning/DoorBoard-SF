@@ -31,6 +31,7 @@ import doorboard.app.ui.setup.SetupViewModel
 import doorboard.app.ui.setup.WizardScreen
 import doorboard.app.ui.theme.BoardColors
 import doorboard.app.ui.theme.DoorBoardTheme
+import doorboard.core.display.Brightness
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +65,14 @@ class MainActivity : ComponentActivity() {
 
                 val s = settings
                 val board = state
+                // Morning / night dimming: set this window's brightness (no permission, nothing in the background).
+                LaunchedEffect(board?.now?.epochSecond?.div(60), s?.dayBrightness, s?.nightBrightness, board?.weather?.sunrise) {
+                    if (s != null && board != null) {
+                        val local = board.now.atZone(board.zone).toLocalDateTime()
+                        val level = Brightness.level(local, board.weather?.sunrise, board.weather?.sunset, s.dayBrightness, s.nightBrightness)
+                        window.attributes = window.attributes.apply { screenBrightness = level }
+                    }
+                }
                 when {
                     s == null || board == null -> Box(Modifier.fillMaxSize().background(BoardColors.Background))
                     s.needsSetup -> WizardScreen(setupVm)

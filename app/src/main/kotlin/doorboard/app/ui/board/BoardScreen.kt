@@ -60,7 +60,7 @@ fun BoardScreen(
     use24h: Boolean,
     onOpenSettings: () -> Unit,
 ) {
-    var openAlerts by remember { mutableStateOf<TransitCard?>(null) }
+    var popup by remember { mutableStateOf<Popup?>(null) }
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -78,13 +78,15 @@ fun BoardScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val cards = remember(state.transit) { CardLayout.mergeSameTitle(state.transit) }
-                    cards.forEach { card -> TransitCardView(card, state.now, state.zone, use24h, onAlertsClick = { openAlerts = card }) }
+                    cards.forEach { card -> TransitCardView(card, state.now, state.zone, use24h, onAlertsClick = { popup = Popup(card.title, card.alerts, BoardColors.AlertBoxBg, BoardColors.AlertRed) }) }
                 }
                 if (scroll.value < scroll.maxValue) MoreBelowHint(Modifier.align(Alignment.BottomCenter))
             }
-            state.weather?.let { WeatherSection(it, use24h) }
+            state.weather?.let { w ->
+                WeatherSection(w, use24h, onAlertsClick = { popup = Popup("Weather", w.alerts, BoardColors.InfoBoxBg, BoardColors.Rain) })
+            }
         }
-        openAlerts?.let { card -> AdvisoryPopup(card, onDismiss = { openAlerts = null }) }
+        popup?.let { p -> AdvisoryPopup(p, onDismiss = { popup = null }) }
     }
 }
 
@@ -92,8 +94,10 @@ fun BoardScreen(
  * A card's service advisories in a red box over the board: the most pertinent first, then
  * system-wide notices. A tap anywhere closes it.
  */
+private data class Popup(val title: String, val alerts: List<Banner>, val background: Color, val border: Color)
+
 @Composable
-private fun AdvisoryPopup(card: TransitCard, onDismiss: () -> Unit) {
+private fun AdvisoryPopup(card: Popup, onDismiss: () -> Unit) {
     val dismiss = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
@@ -106,8 +110,8 @@ private fun AdvisoryPopup(card: TransitCard, onDismiss: () -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .background(BoardColors.AlertBoxBg, RoundedCornerShape(14.dp))
-                .border(2.dp, BoardColors.AlertRed, RoundedCornerShape(14.dp))
+                .background(card.background, RoundedCornerShape(14.dp))
+                .border(2.dp, card.border, RoundedCornerShape(14.dp))
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -49,6 +49,7 @@ object BoardColors {
     /** The advisory icon and popup. */
     val AlertRed = Color(0xFFFF5252)
     val AlertBoxBg = Color(0xFF7A1414)
+    val InfoBoxBg = Color(0xFF123A63)
 }
 
 private val TabularNums = "tnum"
