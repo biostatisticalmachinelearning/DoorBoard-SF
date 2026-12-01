@@ -29,4 +29,19 @@ class WeatherPanelBuilderTest {
         val p = WeatherPanelBuilder.build(forecast, Settings(windyGust = 30.0), now)!!
         assertEquals(30.0, p.windyGustThreshold, 0.0)
     }
+
+    @Test fun `an old current reading is replaced by the forecast for this hour`() {
+        // The fixture's current reading is from 19:45; wake the next morning at 08:10.
+        val morning = LocalDateTime.of(2026, 12, 1, 8, 10).atZone(ZoneId.of("America/Los_Angeles")).toInstant()
+        val p = WeatherPanelBuilder.build(forecast, Settings(), morning)!!
+        val hour8 = forecast.hours.first { it.time == LocalDateTime.of(2026, 12, 1, 8, 0) }
+        assertEquals(hour8.temperature, p.current.temperature, 0.0)
+        assertEquals(hour8.weatherCode, p.current.weatherCode)
+        assertEquals(LocalDateTime.of(2026, 12, 1, 8, 0), p.hours.first().time)
+    }
+
+    @Test fun `a recent current reading is kept`() {
+        val p = WeatherPanelBuilder.build(forecast, Settings(), now)!!
+        assertEquals(56.7, p.current.temperature, 0.0)
+    }
 }

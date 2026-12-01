@@ -42,6 +42,7 @@ object OpenMeteoParser {
             windSpeed = cur.num("wind_speed_10m") ?: 0.0,
             windGust = cur.num("wind_gusts_10m") ?: 0.0,
             isDay = (cur.num("is_day") ?: 1.0) >= 1.0,
+            time = cur.str("time")?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() },
         )
 
         val times = hourly.strings("time")
@@ -184,6 +185,25 @@ object WeatherSummary {
 }
 
 object WeatherPanelBuilder {
+    /** A "current" reading older than this (e.g. a cached forecast from last night) isn't shown as now. */
+    private const val STALE_CURRENT_MINUTES = 90L
+
+    /** The forecast's current reading if recent, else the forecast for this hour. */
+    private fun currentFor(forecast: Forecast, thisHour: HourForecast, local: LocalDateTime): CurrentWeather {
+        val readAt = forecast.current.time
+        val recent = readAt != null && Duration.between(readAt, local).toMinutes() in -60..STALE_CURRENT_MINUTES
+        if (recent) return forecast.current
+        return CurrentWeather(
+            temperature = thisHour.temperature,
+            apparentTemperature = thisHour.temperature,
+            weatherCode = thisHour.weatherCode,
+            windSpeed = thisHour.windSpeed,
+            windGust = thisHour.windGust,
+            isDay = thisHour.isDay,
+            time = thisHour.time,
+        )
+    }
+
     /** Builds the weather section for [now], using the forecast location's own time zone. */
     fun build(forecast: Forecast, settings: Settings, now: Instant): WeatherPanel? {
         val zone = runCatching { ZoneId.of(forecast.timezone) }.getOrDefault(ZoneId.systemDefault())
@@ -193,10 +213,11 @@ object WeatherPanelBuilder {
         if (hours.isEmpty()) return null
         val today = forecast.days.firstOrNull { it.date == local.toLocalDate() }
         val window = hours.take(12)
+        val current = currentFor(forecast, hours.first(), local)
         return WeatherPanel(
             units = forecast.units,
-            current = forecast.current,
-            conditionText = WeatherCodes.description(forecast.current.weatherCode, forecast.current.isDay),
+            current = current,
+            conditionText = WeatherCodes.description(current.weatherCode, current.isDay),
             high = today?.high ?: window.maxOf { it.temperature },
             low = today?.low ?: window.minOf { it.temperature },
             precipSummary = WeatherSummary.precip(forecast.hours, local),
