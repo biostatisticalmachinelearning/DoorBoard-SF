@@ -1,0 +1,32 @@
+package doorboard.core.weather
+
+import doorboard.core.Fixtures
+import doorboard.core.model.UnitSystem
+import doorboard.core.settings.Settings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class WeatherPanelBuilderTest {
+    private val forecast = OpenMeteoParser.parse(Fixtures.read("openmeteo/forecast.json"), UnitSystem.IMPERIAL)
+    private val now: Instant = LocalDateTime.of(2026, 11, 30, 19, 50).atZone(ZoneId.of("America/Los_Angeles")).toInstant()
+
+    @Test fun `strip starts at the current hour at the forecast location`() {
+        val p = WeatherPanelBuilder.build(forecast, Settings(hoursShown = 8), now)
+        assertNotNull(p)
+        assertEquals(8, p!!.hours.size)
+        assertEquals(LocalDateTime.of(2026, 11, 30, 19, 0), p.hours.first().time)
+        assertEquals(60.8, p.high, 0.0)
+        assertEquals(54.6, p.low, 0.0)
+        assertEquals("Rain", p.conditionText)
+        assertEquals(LocalDateTime.of(2026, 11, 30, 16, 51), p.sunset)
+    }
+
+    @Test fun `thresholds come from settings`() {
+        val p = WeatherPanelBuilder.build(forecast, Settings(windyGust = 30.0), now)!!
+        assertEquals(30.0, p.windyGustThreshold, 0.0)
+    }
+}
