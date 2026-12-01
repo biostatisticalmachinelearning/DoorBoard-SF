@@ -19,6 +19,12 @@ class WeatherAlertsTest {
         assertTrue(a.description.startsWith("* WHAT...An increased risk for sneaker waves"))
     }
 
+    @Test fun `NWS hard line breaks are joined within paragraphs`() {
+        val a = NwsAlertsParser.parse(Fixtures.read("nws/alerts_point.json")).single()
+        assertTrue(a.description.contains("sneaker waves and strong rip currents with breaking waves"))
+        assertTrue(a.description.contains("\n\n* WHERE"))
+    }
+
     private fun alert(event: String, severity: String, ends: String = "2026-12-01T10:00:00Z", status: String = "Actual") =
         NwsAlert("id-$event", event, severity, "Immediate", "$event in effect", "Details.", "Move to high ground.", Instant.parse("2026-12-01T03:00:00Z"), Instant.parse(ends), status)
 

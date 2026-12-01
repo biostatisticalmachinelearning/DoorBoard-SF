@@ -32,6 +32,12 @@ data class NwsAlert(
 data class NwsSplit(val banners: List<Banner>, val cardItems: List<Banner>)
 
 object NwsAlertsParser {
+    /** NWS wraps text at ~70 columns; join lines within a paragraph, keep blank-line breaks. */
+    internal fun unwrap(text: String): String =
+        text.replace("\r\n", "\n").trim()
+            .split(Regex("""\n\s*\n"""))
+            .joinToString("\n\n") { para -> para.lines().joinToString(" ") { it.trim() }.replace(Regex(" {2,}"), " ") }
+
     fun parse(body: String): List<NwsAlert> {
         val root = parseTree(body) as? JsonObject ?: throw ParseException("not an object")
         if (root["features"] == null) throw ParseException("no features")
@@ -44,8 +50,8 @@ object NwsAlertsParser {
                 severity = p.str("severity").orEmpty(),
                 urgency = p.str("urgency").orEmpty(),
                 headline = p.str("headline").orEmpty(),
-                description = p.str("description").orEmpty().trim(),
-                instruction = p.str("instruction").orEmpty().trim(),
+                description = unwrap(p.str("description").orEmpty()),
+                instruction = unwrap(p.str("instruction").orEmpty()),
                 onset = parseInstant(p.str("onset")) ?: parseInstant(p.str("effective")),
                 ends = parseInstant(p.str("ends")) ?: parseInstant(p.str("expires")),
                 status = p.str("status").orEmpty(),
