@@ -10,8 +10,16 @@ Read `SPEC.md` first; it is the source of truth for behaviour and phases.
 
 ## Workflow
 - TDD for `:core`: failing test → implementation → refactor.
-- Conventional Commits; one branch per phase, merged to `main` when green.
+- Conventional Commits. Work on a feature branch; **don't merge to `main` or push until the maintainer has reviewed the change on a device and approved it.** CI (GitHub Actions) runs `./gradlew test` and a debug build on every push.
 - Build / test: `./gradlew test` (all unit tests), `./gradlew :core:test`, `./gradlew :app:assembleDebug`, `./gradlew installDebug` with a phone attached.
+- Debug builds install as a separate app ("DoorBoard dev", `.debug` id), so they never replace an installed release or its settings.
+- UI changes: install on a device (or the emulator) and check a screenshot; the Galaxy A20e (360 × 780 dp, camera notch) is the 1× reference for `BoardScale`. When both a phone and an emulator are attached, set `ANDROID_SERIAL`.
+- Never clear app data on a device to test something; settings are the user's.
+
+## Releases
+1. Bump `versionCode` / `versionName` in `app/build.gradle.kts`.
+2. `./gradlew clean :app:assembleRelease` — signing comes from `private/keystore.properties` (git-ignored) or the `DOORBOARD_KEYSTORE*` environment variables. The same key must sign every release, or it won't install over the previous one.
+3. Copy the APK to `DoorBoard-<version>.apk`, check it with `apksigner verify`, tag `v<version>`, and attach it with `gh release create`.
 
 ## Local toolchain (macOS, Homebrew)
 ```
