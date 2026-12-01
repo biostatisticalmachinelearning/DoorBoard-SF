@@ -176,10 +176,10 @@ object WeatherSummary {
 
     private fun roundTo5(minutes: Long): Long = ((minutes + 2) / 5 * 5).coerceAtLeast(5)
 
-    /** Today's max UV when at or over [threshold] and the sun is still up. */
+    /** Today's max UV when at or over [threshold] and the sun is up. */
     fun uv(day: DayForecast?, threshold: Int, now: LocalDateTime): Int? {
         val max = day?.uvIndexMax ?: return null
-        if (!now.isBefore(day.sunset)) return null
+        if (now.isBefore(day.sunrise) || !now.isBefore(day.sunset)) return null
         return max.roundToInt().takeIf { it >= threshold }
     }
 }

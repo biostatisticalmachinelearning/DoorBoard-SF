@@ -53,6 +53,8 @@ fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Mo
                     color = BoardColors.TextSecondary,
                 )
             }
+            // UV sits up here so it never squeezes the sunrise/sunset line.
+            panel.uvAlert?.let { Pill("UV $it", BoardColors.Sun, Color.Black) }
             if (hasAlerts) AlertIcon(onClick = onAlertsClick, colors = alertColors)
         }
         // Line 2: summaries, with the rain jacket chip when it's needed.
@@ -77,14 +79,10 @@ fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Mo
                 panel.sunrise?.let { "Sunrise ${formatClock(it.toLocalTime(), use24h)}" },
                 panel.sunset?.let { "Sunset ${formatClock(it.toLocalTime(), use24h)}" },
             ).joinToString("  ·  ")
-            Text(sun, style = BoardType.Tiny, color = BoardColors.TextMuted, modifier = Modifier.weight(1f))
+            Text(sun, style = BoardType.Tiny, color = BoardColors.TextMuted, maxLines = 1, modifier = Modifier.weight(1f))
             Text("% chance of rain", style = BoardType.Tiny, color = BoardColors.Rain)
             Text("  ·  ", style = BoardType.Tiny, color = BoardColors.TextMuted)
             Text("wind ${panel.units.speed}", style = BoardType.Tiny, color = BoardColors.WindText)
-            panel.uvAlert?.let {
-                Spacer(Modifier.width(8.dp))
-                Pill("UV $it", BoardColors.Sun, Color.Black)
-            }
         }
     }
 }
