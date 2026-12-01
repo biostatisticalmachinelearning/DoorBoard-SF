@@ -69,7 +69,7 @@ fun BoardScreen(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Header(state, device, use24h)
+            Header(state, device, use24h, onOpenSettings)
             BannerStack(state.banners)
             val scroll = rememberScrollState()
             Box(Modifier.weight(1f)) {
@@ -83,7 +83,6 @@ fun BoardScreen(
                 if (scroll.value < scroll.maxValue) MoreBelowHint(Modifier.align(Alignment.BottomCenter))
             }
             state.weather?.let { WeatherSection(it, use24h) }
-            Footer(state.footer, state.zone, use24h, onOpenSettings)
         }
         openAlerts?.let { card -> AdvisoryPopup(card, onDismiss = { openAlerts = null }) }
     }
@@ -153,9 +152,15 @@ private fun MoreBelowHint(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * One short line: time · date · "Updated 9:13p" (red when stale) … battery · 511 count · ⚙.
+ * Data credits live in Settings → About.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Header(state: BoardState, device: DeviceStatus, use24h: Boolean) {
+private fun Header(state: BoardState, device: DeviceStatus, use24h: Boolean, onOpenSettings: () -> Unit) {
     val local = state.now.atZone(state.zone)
+    val footer = state.footer
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(
             if (use24h) local.format(DateTimeFormatter.ofPattern("HH:mm")) else local.format(DateTimeFormatter.ofPattern("h:mm", Locale.US)),
@@ -164,29 +169,51 @@ private fun Header(state: BoardState, device: DeviceStatus, use24h: Boolean) {
         )
         Text(
             local.format(DateTimeFormatter.ofPattern("EEE MMM d", Locale.getDefault())),
-            style = BoardType.Small.copy(fontSize = 15.sp),
+            style = BoardType.Small.copy(fontSize = 14.sp),
             color = BoardColors.TextSecondary,
-            modifier = Modifier.padding(start = 10.dp),
+            maxLines = 1,
+            modifier = Modifier.padding(start = 8.dp),
         )
+        if (!state.isDemo) {
+            Text(
+                footer.updatedAt?.let { "Updated ${formatClock(it, state.zone, use24h)}" } ?: "Updating…",
+                style = BoardType.Small.copy(fontSize = 12.sp),
+                color = if (footer.isStale) BoardColors.Stale else BoardColors.TextMuted,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
         Spacer(Modifier.weight(1f))
         if (state.isDemo) {
             Pill("DEMO", BoardColors.AdvisoryBg, BoardColors.AdvisoryText)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        device.batteryPercent?.let { pct ->
+            val low = pct < 20 && !device.charging
             Text(
-                if (device.wifiConnected) "Wi-Fi" else "No Wi-Fi",
-                style = BoardType.Small,
-                color = if (device.wifiConnected) BoardColors.TextMuted else BoardColors.Stale,
+                (if (device.charging) "⚡" else "") + "$pct%",
+                style = BoardType.Small.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                color = if (low) BoardColors.Stale else BoardColors.TextSecondary,
+                maxLines = 1,
             )
-            device.batteryPercent?.let { pct ->
-                val low = pct < 20 && !device.charging
-                Text(
-                    "  " + (if (device.charging) "⚡" else "") + "$pct%",
-                    style = BoardType.Small.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                    color = if (low) BoardColors.Stale else BoardColors.TextSecondary,
-                )
-            }
+        }
+        if (!state.isDemo) {
+            Text(
+                "${footer.quotaUsed}/${footer.quotaLimit}",
+                style = BoardType.Small.copy(fontSize = 12.sp),
+                color = if (footer.quotaUsed >= 55) BoardColors.Stale else BoardColors.TextMuted,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        // Long-press only, so a passing tap can't open settings.
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(34.dp)
+                .combinedClickable(onClick = {}, onLongClick = onOpenSettings),
+        ) {
+            Text("⚙", style = BoardType.Label, color = BoardColors.TextMuted)
         }
     }
 }
@@ -224,37 +251,6 @@ private fun BannerView(banner: Banner) {
         Column(Modifier.weight(1f)) {
             Text(banner.title, style = BoardType.Label.copy(fontWeight = FontWeight.SemiBold), color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
             banner.detail?.let { Text(it, style = BoardType.Small, color = fg.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Footer(footer: FooterInfo, zone: ZoneId, use24h: Boolean, onOpenSettings: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    footer.updatedAt?.let { "Updated ${formatClock(it, zone, use24h)}" } ?: "Not updated yet",
-                    style = BoardType.Small,
-                    color = if (footer.isStale) BoardColors.Stale else BoardColors.TextSecondary,
-                )
-                Text("  ·  511: ${footer.quotaUsed}/${footer.quotaLimit}  ·  ", style = BoardType.Small, color = BoardColors.TextMuted)
-                LiveGlyph(Modifier.size(9.dp))
-                Text(" live  ", style = BoardType.Small, color = BoardColors.Live)
-                ScheduledGlyph(Modifier.size(10.dp))
-                Text(" sched", style = BoardType.Small.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic), color = BoardColors.Scheduled)
-            }
-            Text(footer.credits, style = BoardType.Tiny, color = BoardColors.TextMuted)
-        }
-        // Long-press only, so a passing tap can't open settings.
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(36.dp)
-                .combinedClickable(onClick = {}, onLongClick = onOpenSettings),
-        ) {
-            Text("⚙", style = BoardType.Label, color = BoardColors.TextMuted)
         }
     }
 }

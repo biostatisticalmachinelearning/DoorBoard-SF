@@ -71,7 +71,9 @@ fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Mo
                 panel.sunset?.let { "Sunset ${formatClock(it.toLocalTime(), use24h)}" },
             ).joinToString("  ·  ")
             Text(sun, style = BoardType.Tiny, color = BoardColors.TextMuted, modifier = Modifier.weight(1f))
-            Text("wind ${panel.units.speed} · chance of rain", style = BoardType.Tiny, color = BoardColors.TextMuted)
+            Text("% chance of rain", style = BoardType.Tiny, color = BoardColors.Rain)
+            Text("  ·  ", style = BoardType.Tiny, color = BoardColors.TextMuted)
+            Text("wind ${panel.units.speed}", style = BoardType.Tiny, color = BoardColors.WindText)
             panel.uvAlert?.let {
                 Spacer(Modifier.width(8.dp))
                 Pill("UV $it", BoardColors.Sun, Color.Black)
@@ -87,15 +89,16 @@ private fun HourColumn(hour: HourForecast, windyThreshold: Double, use24h: Boole
         Text(formatHour(hour.time.toLocalTime(), use24h), style = BoardType.Tiny, color = BoardColors.TextSecondary)
         WeatherGlyph(WeatherCodes.icon(hour.weatherCode), hour.isDay, Modifier.padding(vertical = 2.dp).size(24.dp))
         Text("${hour.temperature.roundToInt()}°", style = BoardType.HourTemp, color = BoardColors.TextPrimary)
+        // Rain chance first (it matters more), then wind; colours match the key below the strip.
+        Text(
+            "${hour.precipProbability}",
+            style = BoardType.Small.copy(fontWeight = if (hour.precipProbability >= 30) FontWeight.Bold else FontWeight.Normal),
+            color = if (hour.precipProbability >= 30) BoardColors.Rain else BoardColors.RainDim,
+        )
         Text(
             hour.windSpeed.roundToInt().toString(),
             style = BoardType.Small.copy(fontWeight = if (windy) FontWeight.Bold else FontWeight.Normal),
-            color = if (windy) BoardColors.Windy else BoardColors.TextSecondary,
-        )
-        Text(
-            "${hour.precipProbability}",
-            style = BoardType.Small,
-            color = if (hour.precipProbability >= 30) BoardColors.Rain else BoardColors.TextMuted,
+            color = if (windy) BoardColors.Windy else BoardColors.WindText,
         )
     }
 }

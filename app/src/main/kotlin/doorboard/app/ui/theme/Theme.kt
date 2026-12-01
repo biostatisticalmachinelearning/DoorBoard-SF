@@ -24,6 +24,10 @@ object BoardColors {
     val Scheduled = Color(0xFF8A939E)
 
     val Rain = Color(0xFF4EA8FF)
+    /** Low rain chances: still blue, but quieter. */
+    val RainDim = Color(0xFF3A79B8)
+    /** Wind speeds and their key. Windy hours use [Windy]. */
+    val WindText = Color(0xFFE3CC5A)
     val Windy = Color(0xFFFFB547)
     val Sun = Color(0xFFFFC94D)
     val Moon = Color(0xFFE6E1C5)

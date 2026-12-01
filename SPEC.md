@@ -153,25 +153,27 @@ Whatever the input, store latitude/longitude **rounded to 2 decimals (~1 km)**, 
 
 Portrait, dark theme, large type readable from 1.5 m. Arrival minutes ≥ 28 sp, labels ≥ 16 sp. Immersive mode (bars hidden).
 
-1. **Header:** the current time (~48 sp) and date on the left; battery % on the right (red below 20%, bolt while charging) and a Wi-Fi icon.
+1. **Header** (one short line): time, date, "Updated 9:13p" (red when transit data is over 3 min old); on the right, battery % (red below 20%, bolt while charging), the 511 count "12/60" (red at 55), and the settings ⚙ (**long-press** opens settings). No footer: data credits (511.org, BART, Open-Meteo CC BY 4.0, NWS) are in Settings → About.
 2. **Banners** (only when present, stacked, newest/most severe first, at most 3 then "+N more"):
-   - Red: transit service alert for a configured line/stop (route badge + one-line header text) or an NWS warning.
-   - Amber: NWS advisory/watch, BART advisory, AQI above the threshold (default 100), "Rain starting in ~20 min".
+   - Red: an NWS warning, a missing or rejected 511 key.
+   - Amber: NWS advisory/watch, AQI above the threshold (default 100), "Rain starting in ~20 min".
+   - Transit service advisories are **not** banners: they live on their card (see below).
    - Neutral: street sweeping / trash reminder, pinned note.
 3. **Transit** (about 55% of the height), as cards in the configured order:
    - Each stop card: label and direction; one row per line with a route badge, destination and up to three times: `3 · 11 · 19 min`.
    - **Live vs scheduled must be obvious at a glance:** live times are bold, full white, with a small "live" signal icon; scheduled times are regular weight, dimmer, prefixed with a clock glyph. The footer shows a one-line legend.
    - Times sooner than the stop's walk time are greyed (40% opacity). The first catchable arrival gets a chip: "Leave in 4 min", or "Leave now" at 1 min or less.
    - **Last service:** when an arrival is the line's last scheduled trip of the service day it gets a "LAST" tag. When service has ended for the night, the row says "Service ended · resumes 5:12a", not an empty card. If the timetable can't be fetched, fall back to "No buses predicted".
+   - **Service advisories:** a card with advisories gets a red outline, red title and a red circled ⓘ at the right of its title line. Tapping it opens the advisories in a red box (most pertinent first, then system-wide); any tap closes it. Muni-wide notices alone never flag a card.
    - **BART card:** North and South columns, one row per destination with its colour dot; last-train tags and "BART closed · opens 5:00a" use the same rules.
    - **Bike share card** (if enabled): station name, 🚲 classic, ⚡ e-bikes, open docks.
 4. **Weather** (about 30%):
    - Line 1: weather icon, current temperature, feels-like, condition text, today's high/low.
    - Line 2: one-line summary of the next 12 hours: precipitation ("Rain likely 3–6p" / "Chance of rain 3–6p" / "No rain expected"), plus wind ("Wind 8–22 mph, gusts to 30 around 4p").
    - **Rain jacket chip:** "Bring a rain jacket" when any hour in the next 12 h has precipitation probability ≥ the threshold (default 30%) or forecast precipitation ≥ 0.01 in. There are no umbrella or warm-jacket chips.
-   - **Hourly strip**, the next N hours (default 12, no scrolling). Each column shows the hour (`3p`), a vector icon (day/night aware), the temperature, wind speed (bold and accented when gusts ≥ 25 mph), and a vertical rain-chance bar with the % under it.
+   - **Hourly strip**, the next N hours (default 12, no scrolling). Each column shows the hour (`3p`), a vector icon (day/night aware), the temperature, the chance of rain in blue (bold at ≥ 30%), then wind speed in yellow (bold orange when gusts ≥ the windy threshold). A colour-matched key sits under the strip: "% chance of rain" in blue, "wind mph" in yellow.
    - Small type: sunrise, sunset; UV chip when today's max UV ≥ threshold (default 6) and it's before sunset.
-5. **Footer:** "Updated 18:42" (red when transit data is > 3 min old), "511: n/60 this hour", legend "● live ◷ scheduled", data credits "511.org · BART · Open-Meteo.com · NWS", a settings icon. **Long-press** opens settings.
+5. **No footer.**
 
 WMO weather codes map to icon groups: clear, mostly clear, partly cloudy, cloudy, fog, drizzle, rain, heavy rain, showers, thunderstorm, snow, each with a night variant where relevant.
 
