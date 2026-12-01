@@ -1,50 +1,105 @@
 package doorboard.app
 
+import doorboard.core.model.StopConfig
+import doorboard.core.net.HttpFetcher
+import doorboard.core.net.HttpRequest
+import doorboard.core.net.HttpResult
+import doorboard.core.ratelimit.InMemoryRequestLogStore
+import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.repo.BartRepository
+import doorboard.core.repo.InMemoryBodyCache
+import doorboard.core.repo.TransitRepository
+import doorboard.core.settings.Settings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** A clock the test moves by hand. */
-class MutableClock(var now: Instant, private val zone: ZoneId = ZoneOffset.UTC) : Clock() {
-    override fun getZone(): ZoneId = zone
-    override fun withZone(zone: ZoneId): Clock = MutableClock(now, zone)
-    override fun instant(): Instant = now
+/** A clock driven by the test scheduler's virtual time. */
+private class SchedulerClock(private val scope: TestScope, private val start: Instant) : Clock() {
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+    override fun withZone(zone: ZoneId): Clock = this
+    override fun instant(): Instant = start.plusMillis(scope.testScheduler.currentTime)
 }
+
+private class CountingFetcher : HttpFetcher {
+    val requests = mutableListOf<HttpRequest>()
+    override suspend fun get(request: HttpRequest): HttpResult {
+        requests += request
+        return HttpResult.Ok(200, EMPTY_STOP)
+    }
+}
+
+private const val EMPTY_STOP = """{"ServiceDelivery":{"StopMonitoringDelivery":{"MonitoredStopVisit":[]}}}"""
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BoardViewModelTest {
-    private val start = Instant.parse("2026-11-30T16:00:00Z")
+    private val start = Instant.parse("2026-12-01T16:00:00Z")
 
-    @Test fun `ticker refreshes the board every 15 seconds while resumed`() = runTest {
-        val clock = MutableClock(start)
-        val vm = BoardViewModel(clock)
+    @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun TestScope.vm(settings: Settings, http: HttpFetcher): BoardViewModel {
+        val clock = SchedulerClock(this, start)
+        val limiter = RateLimiter(InMemoryRequestLogStore(), clock)
+        val cache = InMemoryBodyCache()
+        return BoardViewModel(
+            MutableStateFlow(settings),
+            TransitRepository(http, limiter, cache, clock, apiKey = { settings.sf511Key }),
+            BartRepository(http, cache, clock, apiKey = { settings.bartKey }),
+            limiter, clock, zone = { ZoneOffset.UTC },
+        )
+    }
+
+    private val live = Settings(sf511Key = "k", stops = listOf(StopConfig("a", "SF", "15643", "Market & 4th")), setupComplete = true)
+
+    @Test fun `demo mode shows the demo board without any requests`() = runTest {
+        val http = CountingFetcher()
+        val vm = vm(Settings(demoMode = true), http)
         val job = launch { vm.runWhileResumed() }
         runCurrent()
-        assertEquals(start, vm.state.value.now)
-
-        clock.now = start.plusSeconds(15)
-        advanceTimeBy(15_001)
-        assertEquals(start.plusSeconds(15), vm.state.value.now)
+        assertTrue(vm.state.value!!.isDemo)
+        advanceTimeBy(120_000)
+        assertTrue(http.requests.isEmpty())
         job.cancel()
     }
 
-    @Test fun `nothing updates after the screen turns off`() = runTest {
-        val clock = MutableClock(start)
-        val vm = BoardViewModel(clock)
+    @Test fun `while resumed, stops refresh every minute`() = runTest {
+        val http = CountingFetcher()
+        val vm = vm(live, http)
+        val job = launch { vm.runWhileResumed() }
+        runCurrent()
+        assertEquals(1, http.requests.size)
+        assertEquals("Market & 4th", vm.state.value!!.transit.single().title)
+        advanceTimeBy(60_500)
+        assertEquals(2, http.requests.size)
+        job.cancel()
+    }
+
+    @Test fun `nothing is fetched after the screen turns off`() = runTest {
+        val http = CountingFetcher()
+        val vm = vm(live, http)
         val job = launch { vm.runWhileResumed() }
         runCurrent()
         job.cancel() // repeatOnLifecycle cancels this when the Activity pauses.
-
-        clock.now = start.plusSeconds(600)
-        advanceTimeBy(600_000)
-        assertEquals(start, vm.state.value.now)
+        val before = http.requests.size
+        advanceTimeBy(10 * 60_000)
+        assertEquals(before, http.requests.size)
     }
 }

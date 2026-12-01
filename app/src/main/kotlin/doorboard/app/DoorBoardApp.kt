@@ -1,6 +1,49 @@
 package doorboard.app
 
 import android.app.Application
+import android.content.Context
+import android.util.Log
+import androidx.datastore.preferences.preferencesDataStore
+import doorboard.app.data.DataStoreBodyCache
+import doorboard.app.data.DataStoreRequestLog
+import doorboard.app.data.SettingsStore
+import doorboard.core.net.OkHttpFetcher
+import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.repo.BartRepository
+import doorboard.core.repo.SetupRepository
+import doorboard.core.repo.TransitRepository
+import okhttp3.OkHttpClient
+import java.time.Clock
+import java.util.concurrent.TimeUnit
 
-/** Application entry point. Hosts the manual dependency container as later phases add sources. */
-class DoorBoardApp : Application()
+private val Context.dataStore by preferencesDataStore(name = "doorboard")
+
+/** Manual dependency container: built once per process. */
+class AppContainer(context: Context) {
+    val clock: Clock = Clock.systemUTC()
+    private val store = context.applicationContext.dataStore
+    val settingsStore = SettingsStore(store)
+
+    private val okHttp = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
+        .build()
+
+    /** Logs source + outcome only, under DoorBoard.Net, so we can confirm nothing runs with the screen off. */
+    val http = OkHttpFetcher(okHttp, { source, message -> Log.i(NET_TAG, "$source $message") }, clock)
+
+    val limiter = RateLimiter(DataStoreRequestLog(store), clock)
+    private val cache = DataStoreBodyCache(store)
+    val transit = TransitRepository(http, limiter, cache, clock, apiKey = { settingsStore.current().sf511Key })
+    val bart = BartRepository(http, cache, clock, apiKey = { settingsStore.current().bartKey })
+    val setup = SetupRepository(http, limiter, cache, clock, transit)
+
+    companion object {
+        const val NET_TAG = "DoorBoard.Net"
+    }
+}
+
+class DoorBoardApp : Application() {
+    val container: AppContainer by lazy { AppContainer(this) }
+}

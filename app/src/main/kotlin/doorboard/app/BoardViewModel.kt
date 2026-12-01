@@ -1,41 +1,138 @@
 package doorboard.app
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import doorboard.core.bart.BartEtd
+import doorboard.core.board.BoardAssembler
+import doorboard.core.board.BoardInputs
 import doorboard.core.demo.DemoBoard
+import doorboard.core.model.BartConfig
+import doorboard.core.model.StopConfig
 import doorboard.core.model.BoardState
+import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.repo.BartRepository
+import doorboard.core.repo.FetchStatus
+import doorboard.core.repo.Fetched
+import doorboard.core.repo.TransitRepository
+import doorboard.core.settings.Settings
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.time.ZoneId
 
 /**
- * Owns the board state. All periodic work happens inside [runWhileResumed], which the UI
- * calls under `repeatOnLifecycle(RESUMED)`: when the screen goes off it is cancelled and
- * nothing runs.
+ * Owns the board. All periodic work happens inside [runWhileResumed], which the UI runs under
+ * `repeatOnLifecycle(RESUMED)`: when the screen goes off it is cancelled and nothing runs.
  */
-class BoardViewModel(private val clock: Clock) : ViewModel() {
-    private val _state = MutableStateFlow(build())
-    val state: StateFlow<BoardState> = _state.asStateFlow()
+class BoardViewModel(
+    settingsFlow: Flow<Settings>,
+    private val transit: TransitRepository,
+    private val bart: BartRepository,
+    private val limiter: RateLimiter,
+    private val clock: Clock,
+    private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+) : ViewModel() {
+    val settings: StateFlow<Settings?> = settingsFlow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val inputs = MutableStateFlow(BoardInputs(emptyMap(), null, 0))
+    private val tick = MutableStateFlow(clock.instant())
+
+    val state: StateFlow<BoardState?> = combine(settings, inputs, tick) { s, i, now ->
+        when {
+            s == null -> null
+            s.demoMode -> DemoBoard.build(now, zone())
+            else -> BoardAssembler.assemble(s, i, now, zone())
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     suspend fun runWhileResumed() = coroutineScope {
         launch { countdownTicker() }
+        launch {
+            // Restart the refresh loop whenever the transit configuration changes.
+            settings.filterNotNull()
+                .map { TransitConfig(it.demoMode, it.stops, it.bart, it.sf511Key, it.bartKey) }
+                .distinctUntilChanged()
+                .collectLatest { config ->
+                    if (config.demo) return@collectLatest
+                    val s = settings.filterNotNull().first()
+                    showCached(s)
+                    transitLoop(s)
+                }
+        }
     }
+
+    private data class TransitConfig(val demo: Boolean, val stops: List<StopConfig>, val bart: BartConfig?, val key: String, val bartKey: String)
 
     /** Recomputes minutes from stored times every 15 s, aligned to the clock. No network. */
     private suspend fun countdownTicker() {
         while (true) {
-            _state.value = build()
-            val millis = clock.millis()
-            delay(TICK_MS - millis % TICK_MS)
+            tick.value = clock.instant()
+            delay(TICK_MS - clock.millis() % TICK_MS)
         }
     }
 
-    private fun build(): BoardState = DemoBoard.build(clock.instant(), clock.zone)
+    /** Cached data appears within a frame of waking, before any request. */
+    private suspend fun showCached(s: Settings) {
+        val stops = s.stops.mapNotNull { stop -> transit.peek(stop.agency, stop.stopCode)?.let { stop.id to it } }.toMap()
+        val b = s.bart?.let { bart.peek(it.station) }
+        inputs.update { BoardInputs(it.stops + stops.filterKeys { k -> k !in it.stops }, it.bart ?: b, limiter.used()) }
+        tick.value = clock.instant()
+    }
+
+    private suspend fun transitLoop(s: Settings) {
+        while (true) {
+            refreshWithRetry(s)
+            delay(TRANSIT_REFRESH_MS)
+        }
+    }
+
+    /** One refresh of every source; on a network failure (Wi-Fi reconnecting) retry after 1, 2, 4, 8 s. */
+    private suspend fun refreshWithRetry(s: Settings) {
+        for (backoff in RETRY_BACKOFF_MS) {
+            val anyOffline = refreshOnce(s)
+            if (!anyOffline) return
+            delay(backoff)
+        }
+        refreshOnce(s)
+    }
+
+    /** Returns true if any source failed without reaching the server. */
+    private suspend fun refreshOnce(s: Settings): Boolean {
+        var offline = false
+        s.stops.forEachIndexed { i, stop ->
+            if (i > 0) delay(STAGGER_MS)
+            val r = transit.stop(stop.agency, stop.stopCode)
+            offline = offline || r.isOffline()
+            inputs.update { it.copy(stops = it.stops + (stop.id to r), quotaUsed = limiter.used()) }
+        }
+        s.bart?.let { config ->
+            delay(STAGGER_MS)
+            val r: Fetched<BartEtd> = bart.departures(config.station)
+            offline = offline || r.isOffline()
+            inputs.update { it.copy(bart = r) }
+        }
+        tick.value = clock.instant()
+        return offline
+    }
+
+    private fun Fetched<*>.isOffline() = status == FetchStatus.FAILED && httpCode == null
 
     companion object {
         const val TICK_MS = 15_000L
+        const val TRANSIT_REFRESH_MS = 60_000L
+        const val STAGGER_MS = 200L
+        val RETRY_BACKOFF_MS = listOf(1_000L, 2_000L, 4_000L, 8_000L)
     }
 }
