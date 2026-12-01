@@ -219,7 +219,7 @@ private fun ColorDot(hex: String?) {
 
 /** A red circled "i": this card has service advisories. Tap to read them. */
 @Composable
-fun AlertIcon(onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = BoardColors.AlertRed) {
+fun AlertIcon(onClick: () -> Unit, modifier: Modifier = Modifier, colors: List<Color> = listOf(BoardColors.AlertRed)) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -230,9 +230,9 @@ fun AlertIcon(onClick: () -> Unit, modifier: Modifier = Modifier, color: Color =
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(28.dp)
-                .border(2.5.dp, color, CircleShape),
+                .stripedBorder(colors, width = 2.5.dp, corner = 14.dp, segment = 10.dp),
         ) {
-            Text("i", color = color, style = BoardType.CardTitle.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Normal))
+            Text("i", color = colors.first(), style = BoardType.CardTitle.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Normal))
         }
     }
 }

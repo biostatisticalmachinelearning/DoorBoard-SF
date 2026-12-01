@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,14 +80,7 @@ fun BoardScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (split == null) Header(state, device, use24h, onOpenSettings)
-            BannerStack(state.banners, onOpen = { b ->
-                val (bg, border) = when (b.severity) {
-                    Severity.WARNING -> BoardColors.AlertBoxBg to BoardColors.AlertRed
-                    Severity.ADVISORY -> BoardColors.AdvisoryBoxBg to BoardColors.Windy
-                    Severity.INFO -> BoardColors.InfoBoxBg to BoardColors.Rain
-                }
-                popup = Popup(b.title, listOf(b.copy(severity = Severity.WARNING)), bg, border)
-            })
+            BannerStack(state.banners, onOpen = { b -> popup = Popup(b.title, listOf(b)) })
             val scroll = rememberScrollState()
             Box(Modifier.weight(1f)) {
                 Column(
@@ -94,66 +88,63 @@ fun BoardScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val cards = remember(state.transit) { CardLayout.mergeSameTitle(state.transit) }
-                    cards.forEach { card -> TransitCardView(card, state.now, state.zone, use24h, onAlertsClick = { popup = Popup(card.title, card.alerts, BoardColors.AlertBoxBg, BoardColors.AlertRed) }) }
+                    cards.forEach { card -> TransitCardView(card, state.now, state.zone, use24h, onAlertsClick = { popup = Popup(card.title, card.alerts) }) }
                 }
                 if (scroll.value < scroll.maxValue) MoreBelowHint(Modifier.align(Alignment.BottomCenter))
             }
-            state.weather?.let { w ->
-                val nws = w.alerts.any { it.severity == Severity.ADVISORY }
-                WeatherSection(w, use24h, onAlertsClick = {
-                    popup = if (nws) Popup("Weather", w.alerts, BoardColors.AdvisoryBoxBg, BoardColors.Windy)
-                    else Popup("Weather", w.alerts, BoardColors.InfoBoxBg, BoardColors.Rain)
-                })
-            }
+            state.weather?.let { w -> WeatherSection(w, use24h, onAlertsClick = { popup = Popup("Weather", w.alerts) }) }
         }
         }
         popup?.let { p -> AdvisoryPopup(p, onDismiss = { popup = null }) }
     }
 }
 
-/**
- * A card's service advisories in a red box over the board: the most pertinent first, then
- * system-wide notices. A tap anywhere closes it.
- */
-private data class Popup(val title: String, val alerts: List<Banner>, val background: Color, val border: Color)
+private data class Popup(val title: String, val alerts: List<Banner>)
 
+/**
+ * Alerts over the board, each in its own bubble coloured by kind (red warning, orange advisory,
+ * blue info). Long text scrolls inside its bubble; the list scrolls if there are many.
+ * A tap anywhere closes it.
+ */
 @Composable
-private fun AdvisoryPopup(card: Popup, onDismiss: () -> Unit) {
+private fun AdvisoryPopup(popup: Popup, onDismiss: () -> Unit) {
     val dismiss = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.6f))
+            .background(Color.Black.copy(alpha = 0.88f))
             .clickable(interactionSource = dismiss, indication = null, onClick = onDismiss)
             .padding(16.dp),
     ) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .background(card.background, RoundedCornerShape(14.dp))
-                .border(2.dp, card.border, RoundedCornerShape(14.dp))
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(card.title, style = BoardType.CardTitle.copy(fontSize = 20.sp), color = Color.White)
-            val updates = card.alerts.filter { it.severity == Severity.INFO }
-            val (pertinent, systemWide) = card.alerts.filter { it.severity != Severity.INFO }.partition { it.severity == Severity.WARNING }
-            updates.forEach { AdvisoryItem(it) }
-            pertinent.forEach { AdvisoryItem(it) }
-            if (systemWide.isNotEmpty()) {
-                if (pertinent.isNotEmpty()) Text("System-wide", style = BoardType.Small.copy(fontWeight = FontWeight.Bold), color = Color.White.copy(alpha = 0.7f))
-                systemWide.forEach { AdvisoryItem(it) }
-            }
+            Text(popup.title, style = BoardType.CardTitle.copy(fontSize = 20.sp), color = Color.White)
+            // Update notices, then pertinent warnings, then advisories / system-wide notices.
+            val ordered = popup.alerts.filter { it.severity == Severity.INFO } +
+                popup.alerts.filter { it.severity == Severity.WARNING } +
+                popup.alerts.filter { it.severity == Severity.ADVISORY }
+            ordered.forEach { AlertBubble(it) }
             Text("Tap anywhere to close", style = BoardType.Small, color = Color.White.copy(alpha = 0.6f))
         }
     }
 }
 
+/** About five lines of detail show at once; more scrolls inside the bubble. */
+private val BUBBLE_DETAIL_MAX = 104.dp
+
 @Composable
-private fun AdvisoryItem(alert: Banner) {
-    Column {
+private fun AlertBubble(alert: Banner) {
+    val color = alert.severity.alertColor()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(alert.severity.bubbleBackground(), RoundedCornerShape(14.dp))
+            .border(2.dp, color, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             alert.badge?.let {
                 Pill(it, Color.Black.copy(alpha = 0.35f), Color.White)
@@ -161,7 +152,17 @@ private fun AdvisoryItem(alert: Banner) {
             }
             Text(alert.title, style = BoardType.Label.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
         }
-        alert.detail?.let { Text(it, style = BoardType.Small.copy(fontSize = 15.sp, lineHeight = 20.sp), color = Color.White.copy(alpha = 0.9f), modifier = Modifier.padding(top = 4.dp)) }
+        alert.detail?.let {
+            Text(
+                it,
+                style = BoardType.Small.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                color = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .heightIn(max = BUBBLE_DETAIL_MAX)
+                    .verticalScroll(rememberScrollState()),
+            )
+        }
     }
 }
 
