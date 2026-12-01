@@ -34,6 +34,6 @@ class EnvironmentRepository(private val http: HttpFetcher, private val cache: Bo
     )
 
     companion object {
-        const val USER_AGENT = "DoorBoard (+https://github.com/biostatisticalmachinelearning/doorboard)"
+        const val USER_AGENT = "DoorBoard (+https://github.com/biostatisticalmachinelearning/DoorBoard-SF)"
     }
 }
