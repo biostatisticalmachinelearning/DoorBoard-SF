@@ -23,6 +23,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,7 +81,15 @@ fun SettingsScreen(vm: SetupViewModel, onClose: () -> Unit) {
                 Button(onClick = onClose) { Text("Done") }
             }
         }
-        item { SectionTitle("511 key"); KeyEditor(vm, s.sf511Key) }
+        item {
+            SectionTitle("511 key")
+            KeyEditor(vm, s.sf511Key)
+            var used by remember { mutableStateOf<Int?>(null) }
+            LaunchedEffect(Unit) { used = vm.quotaUsed() }
+            used?.let {
+                Hint("Requests this hour: $it of 60. 511 allows 60 per hour; when they run out, the board keeps counting down and shows \"Next update in N min\" behind each card's ⓘ.")
+            }
+        }
         item { SectionTitle("Stops"); StopsEditor(vm, s.stops) }
         item { SectionTitle("BART"); BartEditor(vm, s.bart) }
         item { SectionTitle("Weather location"); LocationEditor(vm, s.location) }

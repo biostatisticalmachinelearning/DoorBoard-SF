@@ -155,7 +155,8 @@ private fun MoreBelowHint(modifier: Modifier = Modifier) {
 }
 
 /**
- * One short line: time · date · "Updated 9:13p" (red when stale) … battery · 511 count · ⚙.
+ * One short line: time · date · "Updated 9:13p" (red when stale) … battery · ⚙.
+ * The 511 request count is in Settings.
  * Data credits live in Settings → About.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -176,16 +177,18 @@ private fun Header(state: BoardState, device: DeviceStatus, use24h: Boolean, onO
             maxLines = 1,
             modifier = Modifier.padding(start = 8.dp),
         )
-        if (!state.isDemo) {
-            Text(
-                footer.updatedAt?.let { "Updated ${formatClock(it, state.zone, use24h)}" } ?: "Updating…",
-                style = BoardType.Small.copy(fontSize = 12.sp),
-                color = if (footer.isStale) BoardColors.Stale else BoardColors.TextMuted,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp),
-            )
+        Box(Modifier.weight(1f)) {
+            if (!state.isDemo) {
+                Text(
+                    footer.updatedAt?.let { "Updated ${formatClock(it, state.zone, use24h)}" } ?: "Updating…",
+                    style = BoardType.Small.copy(fontSize = 13.sp),
+                    color = if (footer.isStale) BoardColors.Stale else BoardColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp, end = 6.dp),
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
         if (state.isDemo) {
             Pill("DEMO", BoardColors.AdvisoryBg, BoardColors.AdvisoryText)
             Spacer(Modifier.width(8.dp))
@@ -197,15 +200,6 @@ private fun Header(state: BoardState, device: DeviceStatus, use24h: Boolean, onO
                 style = BoardType.Small.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                 color = if (low) BoardColors.Stale else BoardColors.TextSecondary,
                 maxLines = 1,
-            )
-        }
-        if (!state.isDemo) {
-            Text(
-                "${footer.quotaUsed}/${footer.quotaLimit}",
-                style = BoardType.Small.copy(fontSize = 12.sp),
-                color = if (footer.quotaUsed >= 55) BoardColors.Stale else BoardColors.TextMuted,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp),
             )
         }
         // Long-press only, so a passing tap can't open settings.
