@@ -1,10 +1,12 @@
 package doorboard.app.ui.board
 
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.foundation.layout.BoxWithConstraints
 import doorboard.core.transit.BartCompact
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -110,26 +112,29 @@ fun TransitCardView(
  * Compact BART: per direction, one merged row of times coloured by line (striped when a colour
  * serves two destinations), then a small legend. The live signal icon stays green.
  */
+/** Width of one time in the compact BART view: fits "99" (26 sp) and the live icon, four per column. */
+private val COMPACT_SLOT = 37.dp
+
 @Composable
 private fun CompactBartColumns(card: TransitCard, now: Instant) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 2.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         card.groups.forEach { group ->
-            val compact = BartCompact.layout(group, now)
-            Column(Modifier.weight(1f)) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+            // Fixed slots (room for "99" plus the live icon) so each line holds as many as fit, two lines.
+            val perLine = (maxWidth / COMPACT_SLOT).toInt().coerceAtLeast(3)
+            val compact = BartCompact.layout(group, now, max = perLine * 2)
+            Column {
                 group.title?.let { Text(it, style = BoardType.Small, color = BoardColors.TextMuted) }
-                compact.departures.chunked(3).forEach { row ->
+                compact.departures.chunked(perLine).forEach { line ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        row.forEachIndexed { i, d ->
-                            if (i > 0) Spacer(Modifier.width(10.dp))
+                        line.forEach { d ->
                             val catchable = ArrivalMath.isCatchable(Arrival(d.time, d.source), now, card.walkMinutes)
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alpha(if (catchable) 1f else 0.4f)) {
-                                Text(
-                                    ArrivalMath.label(d.time, now),
-                                    style = BoardType.Minutes.copy(brush = lineBrush(d.colorHex, d.pattern)),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                                LiveGlyph(Modifier.padding(start = 1.dp, bottom = 14.dp).size(9.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.width(COMPACT_SLOT).alpha(if (catchable) 1f else 0.4f),
+                            ) {
+                                LineTime(ArrivalMath.label(d.time, now), d.colorHex, d.pattern)
+                                LiveGlyph(Modifier.padding(bottom = 13.dp).size(7.dp))
                             }
                         }
                     }
@@ -137,7 +142,7 @@ private fun CompactBartColumns(card: TransitCard, now: Instant) {
                 Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     compact.legend.forEach { entry ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(12.dp).background(lineBrush(entry.colorHex, entry.pattern), CircleShape))
+                            LineDot(entry.colorHex, entry.pattern)
                             Text(
                                 entry.destination,
                                 style = BoardType.Small,
@@ -150,25 +155,41 @@ private fun CompactBartColumns(card: TransitCard, now: Instant) {
                     }
                 }
             }
+            }
         }
     }
 }
 
+private fun lineColor(hex: String?): Color = hex?.let { parseHex(it) } ?: BoardColors.TextMuted
+
+/** Compact-view time size: a little smaller than the board's 28 sp so four fit per column. */
+private val CompactMinutes = BoardType.Minutes.copy(fontSize = 26.sp, lineHeight = 30.sp)
+
 /**
- * The fill for a line's times and legend dot: the line colour, or for extra destinations sharing
- * that colour, stripes of the colour and a darker shade (diagonal, then horizontal, then vertical).
+ * A time in its line's colour. When one colour serves several destinations, the first is solid,
+ * the second hollow (outlined), the third hollow and underlined, and so on.
  */
-private fun lineBrush(hex: String?, pattern: Int): Brush {
-    val base = hex?.let { parseHex(it) } ?: BoardColors.TextMuted
-    if (pattern == 0) return SolidColor(base)
-    val dark = Color(base.red * 0.45f, base.green * 0.45f, base.blue * 0.45f, 1f)
-    val stripe = 7f
-    val end = when (pattern % 3) {
-        1 -> Offset(stripe, stripe)
-        2 -> Offset(0f, stripe)
-        else -> Offset(stripe, 0f)
-    }
-    return Brush.linearGradient(0f to base, 0.5f to base, 0.5f to dark, 1f to dark, start = Offset.Zero, end = end, tileMode = TileMode.Repeated)
+@Composable
+fun LineTime(text: String, hex: String?, pattern: Int, style: TextStyle = CompactMinutes) {
+    val color = lineColor(hex)
+    Text(
+        text,
+        style = style.copy(
+            color = color,
+            drawStyle = if (pattern == 0) Fill else Stroke(width = 4f, join = StrokeJoin.Round),
+            textDecoration = if (pattern >= 2) TextDecoration.Underline else null,
+        ),
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+/** Legend dot matching [LineTime]: filled, or a ring for the hollow variant. */
+@Composable
+fun LineDot(hex: String?, pattern: Int) {
+    val color = lineColor(hex)
+    val shape = Modifier.size(12.dp)
+    if (pattern == 0) Box(shape.background(color, CircleShape)) else Box(shape.border(2.5.dp, color, CircleShape))
 }
 
 /** One line on a single-column card: badge · destination · times. */
@@ -297,7 +318,7 @@ fun AlertIcon(onClick: () -> Unit, modifier: Modifier = Modifier, colors: List<C
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(40.dp)
+            .size(32.dp)
             .clickable(onClickLabel = "Show service advisories", onClick = onClick),
     ) {
         Box(
