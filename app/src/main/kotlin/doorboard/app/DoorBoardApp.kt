@@ -15,6 +15,7 @@ import doorboard.core.repo.BartRepository
 import doorboard.core.repo.EnvironmentRepository
 import doorboard.core.repo.SetupRepository
 import doorboard.core.repo.TransitRepository
+import doorboard.core.repo.TripUpdatesRepository
 import doorboard.core.repo.WeatherRepository
 import okhttp3.OkHttpClient
 import java.time.Clock
@@ -46,6 +47,8 @@ class AppContainer(context: Context) {
     val weather = WeatherRepository(http, cache, clock)
     val serviceHours = DataStoreServiceHours(store)
     val environment = EnvironmentRepository(http, cache, clock)
+    /** Full trip-updates feed, only when a card is expanded; kept in memory, never on disk. */
+    val tripUpdates = TripUpdatesRepository(http, throttle, clock, apiKey = { settingsStore.current().sf511Key })
     val alerts = AlertsRepository(http, throttle, cache, clock, sf511Key = { settingsStore.current().sf511Key }, bartKey = { settingsStore.current().bartKey })
 
     companion object {

@@ -50,6 +50,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import doorboard.app.DeviceStatus
+import doorboard.app.MoreTimesState
 import doorboard.app.ui.theme.BoardColors
 import doorboard.app.ui.theme.BoardType
 import doorboard.app.ui.theme.DoorBoardTheme
@@ -77,6 +78,8 @@ fun BoardScreen(
     device: DeviceStatus,
     use24h: Boolean,
     onOpenSettings: () -> Unit,
+    moreTimes: MoreTimesState? = null,
+    onExpand: (String) -> Unit = {},
 ) {
     val split = rememberCutoutSplit()
     // A cutout we can't put the status line beside (corner punch-hole): keep the board below it.
@@ -86,7 +89,7 @@ fun BoardScreen(
         val reference = split?.let { BoardScale.referenceHeightForStrip(it.height / base.density) } ?: BoardScale.REFERENCE_HEIGHT_NO_NOTCH_DP
         val scale = BoardScale.factor(maxWidth.value, maxHeight.value, reference)
         CompositionLocalProvider(LocalDensity provides Density(base.density * scale, base.fontScale)) {
-            BoardContent(state, device, use24h, onOpenSettings, split)
+            BoardContent(state, device, use24h, onOpenSettings, split, moreTimes, onExpand)
         }
     }
 }
@@ -98,6 +101,8 @@ private fun BoardContent(
     use24h: Boolean,
     onOpenSettings: () -> Unit,
     split: CutoutSplit?,
+    moreTimes: MoreTimesState?,
+    onExpand: (String) -> Unit,
 ) {
     var popup by remember { mutableStateOf<Popup?>(null) }
     var expandedId by remember { mutableStateOf<String?>(null) }
@@ -124,7 +129,7 @@ private fun BoardContent(
                         TransitCardView(
                             card, state.now, state.zone, use24h,
                             onAlertsClick = { popup = Popup(card.title, card.alerts) },
-                            onExpand = { expandedId = card.id },
+                            onExpand = { expandedId = card.id; onExpand(card.id) },
                         )
                     }
                 }
@@ -133,11 +138,16 @@ private fun BoardContent(
             state.weather?.let { w -> WeatherSection(w, use24h, onAlertsClick = { popup = Popup("Weather", w.alerts) }) }
         }
         }
-        // The expanded card follows live data: look it up by id on every update.
+        // The expanded card follows live data: look it up by id on every update. If it's briefly
+        // missing during an update, draw nothing but stay open, rather than closing on its own.
         expandedId?.let { id ->
-            CardLayout.mergeSameTitle(state.transit).firstOrNull { it.id == id }
-                ?.let { ExpandedCard(it, state.now, state.zone, use24h, onDismiss = { expandedId = null }) }
-                ?: run { expandedId = null }
+            CardLayout.mergeSameTitle(state.transit).firstOrNull { it.id == id }?.let { card ->
+                ExpandedCard(
+                    card, state.now, state.zone, use24h, moreTimes?.takeIf { m -> m.cardId == id },
+                    onDismiss = { expandedId = null },
+                    onAlertsClick = { popup = Popup(card.title, card.alerts) },
+                )
+            }
         }
         popup?.let { p -> AdvisoryPopup(p, onDismiss = { popup = null }) }
     }

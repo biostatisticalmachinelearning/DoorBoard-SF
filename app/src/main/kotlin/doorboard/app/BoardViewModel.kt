@@ -12,6 +12,9 @@ import doorboard.core.model.BoardState
 import doorboard.core.ratelimit.Sf511Throttle
 import doorboard.core.repo.AlertsRepository
 import doorboard.core.repo.BartRepository
+import doorboard.core.repo.TripUpdatesRepository
+import doorboard.core.sf511.TripStopTime
+import kotlinx.coroutines.flow.asStateFlow
 import doorboard.core.repo.EnvironmentRepository
 import doorboard.core.repo.FetchStatus
 import doorboard.core.repo.Fetched
@@ -53,6 +56,17 @@ import java.time.ZoneId
  * Owns the board. All periodic work happens inside [runWhileResumed], which the UI runs under
  * `repeatOnLifecycle(RESUMED)`: when the screen goes off it is cancelled and nothing runs.
  */
+/** Extra times for an expanded card, keyed by stop config id. */
+data class MoreTimesState(
+    val cardId: String,
+    /** A fetch is in progress (with no times yet, or refreshing older ones). */
+    val loading: Boolean,
+    val byStop: Map<String, List<TripStopTime>> = emptyMap(),
+    val problem: String? = null,
+    /** When the times in [byStop] were fetched. */
+    val fetchedAt: java.time.Instant? = null,
+)
+
 class BoardViewModel(
     settingsFlow: Flow<Settings>,
     private val transit: TransitRepository,
@@ -64,7 +78,65 @@ class BoardViewModel(
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
     private val hoursStore: ServiceHoursStorage = InMemoryServiceHoursStorage(),
     private val environment: EnvironmentRepository? = null,
+    private val tripUpdates: TripUpdatesRepository? = null,
 ) : ViewModel() {
+    private val _moreTimes = MutableStateFlow<MoreTimesState?>(null)
+
+    /** Extra times for the card that's expanded (from 511's trip-updates feed). */
+    val moreTimes: StateFlow<MoreTimesState?> = _moreTimes.asStateFlow()
+
+    /**
+     * Someone expanded a card: fetch every later time for its stops (one 511 request, cached a
+     * minute). Card ids are stop config ids, joined with "+" for a merged corner card.
+     */
+    fun loadMoreTimes(cardId: String) {
+        val repo = tripUpdates ?: return
+        val stops = settings.value?.stops.orEmpty().filter { it.id in cardId.split('+') }
+        if (stops.isEmpty()) return
+        viewModelScope.launch {
+            val agencies = stops.groupBy { it.agency }
+            // Show a saved feed (up to 5 minutes old) at once; refresh only if it's over a minute old.
+            val saved = mutableMapOf<String, List<TripStopTime>>()
+            var savedAt: java.time.Instant? = null
+            for ((agency, group) in agencies) {
+                repo.peek(agency, group.map { it.stopCode }.toSet())?.let { p ->
+                    group.forEach { stop -> saved[stop.id] = p.data.orEmpty().filter { it.stopId == stop.stopCode } }
+                    savedAt = listOfNotNull(savedAt, p.fetchedAt).minOrNull()
+                }
+            }
+            val age = savedAt?.let { java.time.Duration.between(it, clock.instant()) }
+            val fresh = age != null && age < TripUpdatesRepository.FRESH_FOR && saved.size == stops.size
+            _moreTimes.value = MoreTimesState(cardId, loading = !fresh, byStop = saved, fetchedAt = savedAt)
+            if (fresh) return@launch
+
+            val byStop = mutableMapOf<String, List<TripStopTime>>()
+            var problem: String? = null
+            var fetchedAt: java.time.Instant? = null
+            for ((agency, group) in agencies) {
+                val r = repo.forStops(agency, group.map { it.stopCode }.toSet())
+                val data = r.data
+                if (data == null) {
+                    problem = when (r.status) {
+                        FetchStatus.QUOTA_LIMITED -> "511 is paused; try again in a few minutes"
+                        FetchStatus.NO_KEY -> "needs a 511 key"
+                        else -> "couldn't load more times"
+                    }
+                } else {
+                    group.forEach { stop -> byStop[stop.id] = data.filter { it.stopId == stop.stopCode } }
+                    fetchedAt = listOfNotNull(fetchedAt, r.fetchedAt).minOrNull()
+                }
+            }
+            if (_moreTimes.value?.cardId != cardId) return@launch
+            _moreTimes.value = if (byStop.isEmpty() && saved.isNotEmpty()) {
+                MoreTimesState(cardId, loading = false, byStop = saved, problem = problem, fetchedAt = savedAt)
+            } else {
+                MoreTimesState(cardId, loading = false, byStop = byStop, problem = problem, fetchedAt = fetchedAt)
+            }
+        }
+    }
+
+    fun closeMoreTimes() { _moreTimes.value = null }
+
     private val hoursLock = Mutex()
     val settings: StateFlow<Settings?> = settingsFlow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val inputs = MutableStateFlow(BoardInputs(emptyMap(), null, 0))

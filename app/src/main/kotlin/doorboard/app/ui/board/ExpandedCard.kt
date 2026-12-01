@@ -1,5 +1,10 @@
 package doorboard.app.ui.board
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,7 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import doorboard.app.MoreTimesState
 import doorboard.app.ui.theme.BoardColors
+import doorboard.core.sf511.MoreTimes
 import doorboard.app.ui.theme.BoardType
 import doorboard.core.model.Arrival
 import doorboard.core.model.LineDepartures
@@ -43,7 +50,15 @@ import java.time.ZoneId
  * compact BART card, every train in line colours with the full legend). A tap anywhere closes it.
  */
 @Composable
-fun ExpandedCard(card: TransitCard, now: Instant, zone: ZoneId, use24h: Boolean, onDismiss: () -> Unit) {
+fun ExpandedCard(
+    card: TransitCard,
+    now: Instant,
+    zone: ZoneId,
+    use24h: Boolean,
+    more: MoreTimesState?,
+    onDismiss: () -> Unit,
+    onAlertsClick: () -> Unit = {},
+) {
     val dismiss = remember { MutableInteractionSource() }
     Column(
         Modifier
@@ -56,27 +71,49 @@ fun ExpandedCard(card: TransitCard, now: Instant, zone: ZoneId, use24h: Boolean,
         Column(
             Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = false)
+                .weight(1f)
                 .background(BoardColors.Surface, RoundedCornerShape(14.dp))
                 .border(1.dp, BoardColors.SurfaceRaised, RoundedCornerShape(14.dp))
-                .verticalScrollbar(scroll)
+                .verticalScrollbar(scroll, inset = 6.dp, endInset = 5.dp)
                 .verticalScroll(scroll)
                 .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                listOfNotNull(card.title, card.subtitle).joinToString(" · "),
-                style = BoardType.CardTitle.copy(fontSize = 20.sp),
-                color = BoardColors.TextPrimary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val hasAdvisories = card.alerts.any { it.severity != doorboard.core.model.Severity.INFO }
+                Text(
+                    listOfNotNull(card.title, card.subtitle).joinToString(" · "),
+                    style = BoardType.CardTitle.copy(fontSize = 20.sp),
+                    color = if (hasAdvisories) BoardColors.AlertRed else BoardColors.TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                // Same advisories as on the board; opens on top of this view.
+                if (card.alerts.isNotEmpty()) AlertIcon(onClick = onAlertsClick)
+            }
             card.notice?.let { Text(it, style = BoardType.Label, color = BoardColors.TextSecondary) }
+            // Loading status sits right under the title so it's seen even on a long list.
+            when {
+                more?.loading == true && more.byStop.isNotEmpty() -> LoadingMore("Refreshing stale arrival times")
+                more?.loading == true -> LoadingMore()
+                more?.problem != null -> Text("More times: ${more.problem}.", style = BoardType.Label, color = BoardColors.AlertRed)
+            }
             if (card.compactBart && card.groups.size > 1) {
                 card.groups.forEach { group -> ExpandedCompactDirection(group, now, card.walkMinutes) }
             } else {
-                card.groups.forEach { group ->
-                    group.title?.let { Text(it, style = BoardType.Label.copy(fontWeight = FontWeight.SemiBold), color = BoardColors.TextSecondary) }
-                    group.lines.forEach { line -> ExpandedLine(line, now, zone, use24h, card.walkMinutes) }
+                // Groups line up with the stops in the card id ("a" or "a+b" for a merged corner card).
+                val stopIds = card.id.split('+')
+                card.groups.forEachIndexed { i, group ->
+                    group.title?.let { DirectionTitle(it) }
+                    val extra = more?.byStop?.get(stopIds.getOrNull(i)).orEmpty()
+                    // Extra times from a feed over 2 minutes old are shown grey until fresh ones arrive.
+                    val staleExtra = more?.fetchedAt?.let { java.time.Duration.between(it, now) > STALE_EXTRA } ?: false
+                    group.lines.forEach { line ->
+                        val own = line.arrivals.map { it.time }.toSet()
+                        val withMore = if (extra.isEmpty()) line else line.copy(arrivals = MoreTimes.merge(line, extra, now))
+                        ExpandedLine(withMore, now, zone, use24h, card.walkMinutes, muted = { staleExtra && it.time !in own })
+                    }
                 }
+
             }
             Text("Tap anywhere to close", style = BoardType.Small, color = BoardColors.TextMuted)
         }
@@ -85,7 +122,7 @@ fun ExpandedCard(card: TransitCard, now: Instant, zone: ZoneId, use24h: Boolean,
 
 /** One line with all its times, wrapping onto as many rows as needed. */
 @Composable
-private fun ExpandedLine(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int) {
+private fun ExpandedLine(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int, muted: (Arrival) -> Boolean = { false }) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (line.lineName.isBlank()) ColorDot(line.colorHex) else RouteBadge(line)
@@ -106,13 +143,13 @@ private fun ExpandedLine(line: LineDepartures, now: Instant, zone: ZoneId, use24
             )
             all.isEmpty() -> Text("No predictions", style = BoardType.Label, color = BoardColors.TextMuted)
             else -> BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val slot = 64.dp
+                val slot = 76.dp
                 val perRow = (maxWidth / slot).toInt().coerceAtLeast(3)
                 Column {
                     all.chunked(perRow).forEach { row ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             row.forEach { a ->
-                                Row(Modifier.width(slot)) { ArrivalTime(a, now, ArrivalMath.isCatchable(a, now, walk)) }
+                                Row(Modifier.width(slot)) { ArrivalTime(a, now, ArrivalMath.isCatchable(a, now, walk), muted = muted(a)) }
                             }
                         }
                     }
@@ -122,36 +159,47 @@ private fun ExpandedLine(line: LineDepartures, now: Instant, zone: ZoneId, use24
     }
 }
 
-/** Compact BART, expanded: every train of a direction in line colours, then the full legend. */
+/** Compact BART, expanded: every train of a direction in line colours, roomy, then the full legend. */
 @Composable
 private fun ExpandedCompactDirection(group: doorboard.core.model.DepartureGroup, now: Instant, walk: Int) {
-    val compact = BartCompact.layout(group, now, max = Int.MAX_VALUE)
-    Column(Modifier.fillMaxWidth()) {
-        group.title?.let { Text(it, style = BoardType.Label.copy(fontWeight = FontWeight.SemiBold), color = BoardColors.TextSecondary) }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // The expanded view has room: roomier slots than the board's.
-            val slot = COMPACT_SLOT + 9.dp
-            val perRow = (maxWidth / slot).toInt().coerceAtLeast(3)
-            Column {
-                compact.departures.chunked(perRow).forEach { row ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        row.forEach { d ->
-                            val catchable = ArrivalMath.isCatchable(Arrival(d.time, d.source), now, walk)
-                            Row(Modifier.width(slot).alpha(if (catchable) 1f else 0.4f), verticalAlignment = Alignment.CenterVertically) {
-                                LineTime(ArrivalMath.label(d.time, now), d.colorHex, d.pattern)
-                                LiveGlyph(Modifier.padding(bottom = 13.dp).size(7.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.size(4.dp))
-        compact.legend.forEach { entry ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 1.dp)) {
-                LineDot(entry.colorHex, entry.pattern)
-                Text(entry.destination, style = BoardType.Label, color = BoardColors.TextSecondary, modifier = Modifier.padding(start = 8.dp))
-            }
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        group.title?.let { DirectionTitle(it) }
+        Spacer(Modifier.size(6.dp))
+        CompactTimesWithLegend(
+            departures = BartCompact.layout(group, now, max = Int.MAX_VALUE).departures,
+            now = now,
+            walkMinutes = walk,
+            timeStyle = ExpandedMinutes,
+            legendStyle = BoardType.Label.copy(fontSize = 17.sp),
+            gap = 22.dp,
+            lineGap = 10.dp,
+            maxLines = Int.MAX_VALUE,
+            glyph = 9.dp,
+        )
+    }
+}
+
+/** Times in the expanded view: bigger, since the page has room. */
+private val ExpandedMinutes = BoardType.Minutes.copy(fontSize = 36.sp, lineHeight = 40.sp)
+
+/** Extra times older than this are greyed while a refresh is on the way. */
+private val STALE_EXTRA = java.time.Duration.ofMinutes(2)
+
+/** "Northbound", "North"…: lighter and bolder than other labels so sections stand out. */
+@Composable
+private fun DirectionTitle(text: String) {
+    Text(text, style = BoardType.Label.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp), color = Color(0xFFD5DBE2), modifier = Modifier.padding(top = 4.dp))
+}
+
+/** Red "Loading more times" with dots cycling . → .. → ... */
+@Composable
+private fun LoadingMore(text: String = "Loading more times") {
+    var dots by remember { mutableIntStateOf(1) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(400)
+            dots = dots % 3 + 1
         }
     }
+    Text(text + ".".repeat(dots), style = BoardType.Label.copy(fontWeight = FontWeight.SemiBold), color = BoardColors.AlertRed)
 }
