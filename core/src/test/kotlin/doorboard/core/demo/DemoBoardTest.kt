@@ -26,7 +26,8 @@ class DemoBoardTest {
 
     @Test fun `showcases last trip and ended service`() {
         assertTrue(allArrivals.any { it.isLastOfDay })
-        assertTrue(board.transit.flatMap { it.groups }.flatMap { it.lines }.any { it.resumesAt != null })
+        val ended = board.transit.flatMap { it.groups }.flatMap { it.lines }.single { it.ended }
+        assertTrue(ended.resumesAt != null)
     }
 
     @Test fun `includes a two-column BART card`() {
@@ -37,8 +38,12 @@ class DemoBoardTest {
         assertFalse(allArrivals.any { it.time.isBefore(now.minusSeconds(60)) })
     }
 
-    @Test fun `banners cover every severity`() {
-        assertEquals(Severity.entries.toSet(), board.banners.map { it.severity }.toSet())
+    @Test fun `shows the current design - alerts behind icons, no banners`() {
+        assertTrue(board.banners.isEmpty())
+        val cardAlerts = board.transit.flatMap { it.alerts }
+        assertTrue(cardAlerts.any { it.severity == Severity.WARNING && it.badge != null })
+        assertTrue(board.transit.first { it.id == "demo-bart" }.alerts.any { it.severity == Severity.ADVISORY })
+        assertEquals(setOf(Severity.ADVISORY, Severity.INFO), board.weather!!.alerts.map { it.severity }.toSet())
     }
 
     @Test fun `weather has twelve hours starting at the current hour`() {

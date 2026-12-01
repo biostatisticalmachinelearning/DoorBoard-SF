@@ -52,6 +52,10 @@ object DemoBoard {
                 ),
             ),
             fetchedAt = now,
+            alerts = listOf(
+                Banner(Severity.WARNING, "22 detour via 5th St between Main & Oak", detail = "Board at Main & 5th until further notice. The stop at Main & 3rd is closed for construction.", badge = "22"),
+                Banner(Severity.ADVISORY, "Expect crowding on weekend service", detail = "Agency-wide notice."),
+            ),
         )
         val southbound = TransitCard(
             id = "demo-2",
@@ -82,7 +86,7 @@ object DemoBoard {
                     title = null,
                     lines = listOf(
                         LineDepartures("8", "8", "Hilltop", arrivals = live(4, 24)),
-                        LineDepartures("31", "31", "Civic Center", arrivals = emptyList(), resumesAt = resumeAt),
+                        LineDepartures("31", "31", "Civic Center", arrivals = emptyList(), resumesAt = resumeAt, ended = true),
                     ),
                 ),
             ),
@@ -110,17 +114,14 @@ object DemoBoard {
                 ),
             ),
             fetchedAt = now,
+            alerts = listOf(Banner(Severity.ADVISORY, "Expect 15-minute delays after 9pm on weeknights for track work.")),
         )
 
         return BoardState(
             now = now,
             zone = zone,
             isDemo = true,
-            banners = listOf(
-                Banner(Severity.WARNING, "Detour via 5th St between Main & Oak", detail = "Stop at Main & 3rd is closed", badge = "22"),
-                Banner(Severity.ADVISORY, "Rain starting in ~20 min"),
-                Banner(Severity.INFO, "Street sweeping tomorrow 9–11a", detail = "Move the car tonight"),
-            ),
+            banners = emptyList(),
             transit = listOf(northbound, southbound, crosstown, bart),
             weather = weather(now, zone),
             footer = FooterInfo(
@@ -176,6 +177,10 @@ object DemoBoard {
             sunrise = date.atTime(7, 1),
             sunset = date.atTime(16, 52),
             windyGustThreshold = 25.0,
+            alerts = listOf(
+                Banner(Severity.ADVISORY, "Wind Advisory", "Southwest winds 20 to 30 mph with gusts up to 45 mph this afternoon.\n\nSecure outdoor objects."),
+                Banner(Severity.INFO, "Rain starting in ~20 min"),
+            ),
         )
     }
 }
