@@ -1,11 +1,16 @@
 package doorboard.app.ui.board
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Shader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.foundation.layout.BoxWithConstraints
 import doorboard.core.transit.BartCompact
 import androidx.compose.foundation.background
@@ -116,49 +121,24 @@ fun TransitCardView(
  * Compact BART: per direction, one merged row of times coloured by line (striped when a colour
  * serves two destinations), then a small legend. The live signal icon stays green.
  */
-/** Width of one time in the compact BART view: fits "99" (26 sp) and the live icon, four per column. */
-internal val COMPACT_SLOT = 37.dp
-
 @Composable
 private fun CompactBartColumns(card: TransitCard, now: Instant) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         card.groups.forEach { group ->
-            BoxWithConstraints(Modifier.weight(1f)) {
-            // Fixed slots (room for "99" plus the live icon) so each line holds as many as fit, two lines.
-            val perLine = (maxWidth / COMPACT_SLOT).toInt().coerceAtLeast(3)
-            val compact = BartCompact.layout(group, now, max = perLine * 2)
-            Column {
+            Column(Modifier.weight(1f)) {
                 group.title?.let { Text(it, style = BoardType.Small, color = BoardColors.TextMuted) }
-                compact.departures.chunked(perLine).forEach { line ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        line.forEach { d ->
-                            val catchable = ArrivalMath.isCatchable(Arrival(d.time, d.source), now, card.walkMinutes)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.width(COMPACT_SLOT).alpha(if (catchable) 1f else 0.4f),
-                            ) {
-                                LineTime(ArrivalMath.label(d.time, now), d.colorHex, d.pattern)
-                                LiveGlyph(Modifier.padding(bottom = 13.dp).size(7.dp))
-                            }
-                        }
-                    }
-                }
-                Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    compact.legend.forEach { entry ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            LineDot(entry.colorHex, entry.pattern)
-                            Text(
-                                entry.destination,
-                                style = BoardType.Small,
-                                color = BoardColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 6.dp),
-                            )
-                        }
-                    }
-                }
-            }
+                // As many trains as fit on two lines, evenly spaced at natural widths; the legend matches.
+                CompactTimesWithLegend(
+                    departures = BartCompact.layout(group, now, max = 16).departures,
+                    now = now,
+                    walkMinutes = card.walkMinutes,
+                    timeStyle = BoardType.Minutes,
+                    legendStyle = BoardType.Small,
+                    gap = 7.dp,
+                    lineGap = 2.dp,
+                    maxLines = 2,
+                    glyph = 7.dp,
+                )
             }
         }
     }
@@ -166,34 +146,77 @@ private fun CompactBartColumns(card: TransitCard, now: Instant) {
 
 private fun lineColor(hex: String?): Color = hex?.let { parseHex(it) } ?: BoardColors.TextMuted
 
-/** Compact-view time size: a little smaller than the board's 28 sp so four fit per column. */
-private val CompactMinutes = BoardType.Minutes.copy(fontSize = 26.sp, lineHeight = 30.sp)
 
 /**
- * A time in its line's colour. When one colour serves several destinations, the first is solid,
- * the second hollow (outlined), the third hollow and underlined, and so on.
+ * A time in its line's colour. When one colour serves several destinations, the first is solid
+ * and the others carry wide white stripes (diagonal, then horizontal), same size as the rest.
  */
 @Composable
-fun LineTime(text: String, hex: String?, pattern: Int, style: TextStyle = CompactMinutes) {
-    val color = lineColor(hex)
-    Text(
-        text,
-        style = style.copy(
-            color = color,
-            drawStyle = if (pattern == 0) Fill else Stroke(width = 4f, join = StrokeJoin.Round),
-            textDecoration = if (pattern >= 2) TextDecoration.Underline else null,
-        ),
-        maxLines = 1,
-        softWrap = false,
-    )
+fun LineTime(text: String, hex: String?, pattern: Int, style: TextStyle = BoardType.Minutes) {
+    Text(text, style = style.copy(brush = lineBrush(hex, pattern)), maxLines = 1, softWrap = false)
 }
 
-/** Legend dot matching [LineTime]: filled, or a ring for the hollow variant. */
+/**
+ * Legend dot matching [LineTime], filled with the same generated stripe pattern (shifted a few
+ * pixels so the stripes sit well inside the small circle). Works for any colour that ever needs
+ * stripes, no special cases.
+ */
 @Composable
-fun LineDot(hex: String?, pattern: Int) {
-    val color = lineColor(hex)
-    val shape = Modifier.size(12.dp)
-    if (pattern == 0) Box(shape.background(color, CircleShape)) else Box(shape.border(2.5.dp, color, CircleShape))
+fun LineDot(hex: String?, pattern: Int, size: androidx.compose.ui.unit.Dp = 12.dp) {
+    Box(Modifier.size(size).background(lineBrush(hex, pattern, shiftPx = DOT_STRIPE_SHIFT_PX), CircleShape))
+}
+
+/** Where the stripe pattern starts inside a legend dot. */
+private const val DOT_STRIPE_SHIFT_PX = 3f
+
+/**
+ * Stripe widths in pixels, measured horizontally across the diagonal: a wide band of the line
+ * colour, then a white band edged in black, so the colour dominates and the stripes still stand
+ * out from it and from the background.
+ */
+private const val STRIPE_COLOUR_PX = 12f
+private const val STRIPE_EDGE_PX = 2f
+private const val STRIPE_WHITE_PX = 6f
+
+private fun lineBrush(hex: String?, pattern: Int, shiftPx: Float = 0f): Brush {
+    val base = lineColor(hex)
+    if (pattern == 0) return SolidColor(base)
+    return ShaderBrush(stripeShader(base, pattern, shiftPx.toInt()))
+}
+
+/** Pixel tiles are tiny and few (one per colour × pattern × shift), so they're made once. */
+private val stripeTiles = HashMap<Triple<Int, Int, Int>, ImageBitmap>()
+
+/**
+ * The stripe pattern as an exact pixel tile rather than a gradient: a gradient's colour edges land
+ * between pixels and get rounded unevenly along a diagonal, so bands visibly thin and thicken.
+ * Each pixel here takes its colour from its position, so every band is exactly
+ * [STRIPE_COLOUR_PX] / [STRIPE_EDGE_PX] / [STRIPE_WHITE_PX] / [STRIPE_EDGE_PX] pixels along a row,
+ * all the way along. Odd patterns run diagonally, even ones horizontally.
+ */
+private fun stripeShader(base: Color, pattern: Int, shift: Int): Shader {
+    val tile = stripeTiles.getOrPut(Triple(base.toArgb(), pattern, shift)) {
+        val colour = STRIPE_COLOUR_PX.toInt()
+        val edge = STRIPE_EDGE_PX.toInt()
+        val white = STRIPE_WHITE_PX.toInt()
+        val period = colour + 2 * edge + white
+        val bands = IntArray(period) { i ->
+            when {
+                i < colour -> base.toArgb()
+                i < colour + edge -> android.graphics.Color.BLACK
+                i < colour + edge + white -> android.graphics.Color.WHITE
+                else -> android.graphics.Color.BLACK
+            }
+        }
+        val diagonal = pattern % 2 == 1
+        val pixels = IntArray(period * period) { idx ->
+            val x = idx % period
+            val y = idx / period
+            bands[Math.floorMod(if (diagonal) x + y + shift else y + shift, period)]
+        }
+        android.graphics.Bitmap.createBitmap(pixels, period, period, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+    return ImageShader(tile, TileMode.Repeated, TileMode.Repeated)
 }
 
 /** One line on a single-column card: badge · destination · times. */
@@ -268,7 +291,7 @@ private fun Times(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Bool
 
 /** A single minutes value, styled so live vs scheduled is obvious from across the room. */
 @Composable
-internal fun ArrivalTime(arrival: Arrival, now: Instant, catchable: Boolean) {
+internal fun ArrivalTime(arrival: Arrival, now: Instant, catchable: Boolean, muted: Boolean = false) {
     val live = arrival.source == TimeSource.LIVE
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -281,11 +304,15 @@ internal fun ArrivalTime(arrival: Arrival, now: Instant, catchable: Boolean) {
                 fontWeight = if (live) FontWeight.Bold else FontWeight.Normal,
                 fontStyle = if (live) FontStyle.Normal else FontStyle.Italic,
             ),
-            color = if (live) BoardColors.Live else BoardColors.Scheduled,
+            color = when {
+                muted -> BoardColors.TextMuted
+                live -> BoardColors.Live
+                else -> BoardColors.Scheduled
+            },
             maxLines = 1,
             softWrap = false,
         )
-        if (live) LiveGlyph(Modifier.padding(start = 1.dp, bottom = 14.dp).size(9.dp))
+        if (live && !muted) LiveGlyph(Modifier.padding(start = 1.dp, bottom = 14.dp).size(9.dp))
         if (arrival.isLastOfDay) {
             Spacer(Modifier.width(4.dp))
             Pill("LAST", BoardColors.LastTag, Color.Black)

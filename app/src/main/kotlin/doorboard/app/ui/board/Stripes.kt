@@ -65,16 +65,25 @@ fun Modifier.stripedBorder(colors: List<Color>, width: Dp = 2.dp, corner: Dp = 1
  * A thin always-visible scroll bar on the right edge, shown only when there's more to scroll,
  * so long notices obviously scroll. Put it *before* `verticalScroll(state)` in the chain.
  */
-fun Modifier.verticalScrollbar(state: androidx.compose.foundation.ScrollState, color: Color = Color.White, width: Dp = 3.dp): Modifier =
+fun Modifier.verticalScrollbar(
+    state: androidx.compose.foundation.ScrollState,
+    color: Color = Color.White,
+    width: Dp = 3.dp,
+    /** Space kept clear at the top and bottom (e.g. a bubble's rounded corners). */
+    inset: Dp = 0.dp,
+    /** Space between the bar and the right edge. */
+    endInset: Dp = 0.dp,
+): Modifier =
     this.drawWithContent {
         drawContent()
         val max = state.maxValue
         if (max <= 0 || max == Int.MAX_VALUE) return@drawWithContent
-        val viewport = size.height
+        val pad = inset.toPx()
+        val track = size.height - 2 * pad
         val w = width.toPx()
-        val thumb = (viewport * viewport / (viewport + max)).coerceAtLeast(w * 6)
-        val top = (viewport - thumb) * state.value / max
-        val x = size.width - w
-        drawRoundRect(color.copy(alpha = 0.25f), topLeft = Offset(x, 0f), size = Size(w, viewport), cornerRadius = CornerRadius(w / 2, w / 2))
+        val thumb = (track * size.height / (size.height + max)).coerceAtLeast(w * 6)
+        val top = pad + (track - thumb) * state.value / max
+        val x = size.width - w - endInset.toPx()
+        drawRoundRect(color.copy(alpha = 0.25f), topLeft = Offset(x, pad), size = Size(w, track), cornerRadius = CornerRadius(w / 2, w / 2))
         drawRoundRect(color.copy(alpha = 0.85f), topLeft = Offset(x, top), size = Size(w, thumb), cornerRadius = CornerRadius(w / 2, w / 2))
     }
