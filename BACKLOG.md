@@ -20,6 +20,6 @@ Known issues and small fixes noticed while testing on a real phone. Bigger featu
 
 ## Proposed
 
-- [ ] **Scale to fit big screens.** On 7–11" tablets the board stays phone-sized with large empty gaps. Zoom the whole board by min(width/360dp, height/780dp) so a tablet looks like the phone board, bigger. Later: a landscape layout (transit left, weather right).
+- [x] **Scale to fit big screens.** (Done; landscape layout still open.) On 7–11" tablets the board stays phone-sized with large empty gaps. Zoom the whole board by min(width/360dp, height/780dp) so a tablet looks like the phone board, bigger. Later: a landscape layout (transit left, weather right).
 
 - [x] **Learn each line's last and first trip.** (Done; first trips are only learned on mornings when the screen is on before the first bus.) Per stop + line + day type (weekday/Sat/Sun), remember the last arrival seen each night and the first seen each morning. Tag an arrival LAST when it is near the learned last time with nothing after it; after it passes show "No more buses tonight · first ~5:12a". No extra requests; keeps working when schedules change. Falls back to the gap rule until learned.

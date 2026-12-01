@@ -1,5 +1,9 @@
 package doorboard.app.ui.board
 
+import doorboard.core.display.BoardScale
+import androidx.compose.ui.unit.Density
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.BoxWithConstraints
 import doorboard.core.display.CutoutSplit
 import androidx.core.view.ViewCompat
 import androidx.compose.ui.platform.LocalView
@@ -60,6 +64,10 @@ import java.util.Locale
 
 private const val MAX_BANNERS = 3
 
+/**
+ * The board, zoomed uniformly to fill the screen (see [BoardScale]): exactly 1× on a 360 × 780 dp
+ * phone such as the Galaxy A20e, bigger on large phones and tablets, never with less room per row.
+ */
 @Composable
 fun BoardScreen(
     state: BoardState,
@@ -67,8 +75,26 @@ fun BoardScreen(
     use24h: Boolean,
     onOpenSettings: () -> Unit,
 ) {
-    var popup by remember { mutableStateOf<Popup?>(null) }
     val split = rememberCutoutSplit()
+    BoxWithConstraints(Modifier.fillMaxSize().background(BoardColors.Background)) {
+        val base = LocalDensity.current
+        val reference = if (split != null) BoardScale.REFERENCE_HEIGHT_DP else BoardScale.REFERENCE_HEIGHT_NO_NOTCH_DP
+        val scale = BoardScale.factor(maxWidth.value, maxHeight.value, reference)
+        CompositionLocalProvider(LocalDensity provides Density(base.density * scale, base.fontScale)) {
+            BoardContent(state, device, use24h, onOpenSettings, split)
+        }
+    }
+}
+
+@Composable
+private fun BoardContent(
+    state: BoardState,
+    device: DeviceStatus,
+    use24h: Boolean,
+    onOpenSettings: () -> Unit,
+    split: CutoutSplit?,
+) {
+    var popup by remember { mutableStateOf<Popup?>(null) }
     Box(Modifier.fillMaxSize().background(BoardColors.Background)) {
         Column(Modifier.fillMaxSize()) {
         // With a camera notch, the status line sits in the strip beside it; otherwise it gets a row.
