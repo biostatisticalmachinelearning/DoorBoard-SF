@@ -79,7 +79,14 @@ fun BoardScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (split == null) Header(state, device, use24h, onOpenSettings)
-            BannerStack(state.banners)
+            BannerStack(state.banners, onOpen = { b ->
+                val (bg, border) = when (b.severity) {
+                    Severity.WARNING -> BoardColors.AlertBoxBg to BoardColors.AlertRed
+                    Severity.ADVISORY -> BoardColors.AdvisoryBoxBg to BoardColors.Windy
+                    Severity.INFO -> BoardColors.InfoBoxBg to BoardColors.Rain
+                }
+                popup = Popup(b.title, listOf(b.copy(severity = Severity.WARNING)), bg, border)
+            })
             val scroll = rememberScrollState()
             Box(Modifier.weight(1f)) {
                 Column(
@@ -92,7 +99,11 @@ fun BoardScreen(
                 if (scroll.value < scroll.maxValue) MoreBelowHint(Modifier.align(Alignment.BottomCenter))
             }
             state.weather?.let { w ->
-                WeatherSection(w, use24h, onAlertsClick = { popup = Popup("Weather", w.alerts, BoardColors.InfoBoxBg, BoardColors.Rain) })
+                val nws = w.alerts.any { it.severity == Severity.ADVISORY }
+                WeatherSection(w, use24h, onAlertsClick = {
+                    popup = if (nws) Popup("Weather", w.alerts, BoardColors.AdvisoryBoxBg, BoardColors.Windy)
+                    else Popup("Weather", w.alerts, BoardColors.InfoBoxBg, BoardColors.Rain)
+                })
             }
         }
         }
@@ -311,19 +322,20 @@ private fun Header(state: BoardState, device: DeviceStatus, use24h: Boolean, onO
 }
 
 @Composable
-private fun BannerStack(banners: List<Banner>) {
+private fun BannerStack(banners: List<Banner>, onOpen: (Banner) -> Unit) {
     if (banners.isEmpty()) return
     val sorted = banners.sortedBy { it.severity.ordinal }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        sorted.take(MAX_BANNERS).forEach { BannerView(it) }
+        sorted.take(MAX_BANNERS).forEach { BannerView(it, onOpen) }
         if (sorted.size > MAX_BANNERS) {
             Text("+${sorted.size - MAX_BANNERS} more", style = BoardType.Small, color = BoardColors.TextSecondary)
         }
     }
 }
 
+/** One slim line; tap to read the whole thing. */
 @Composable
-private fun BannerView(banner: Banner) {
+private fun BannerView(banner: Banner, onOpen: (Banner) -> Unit) {
     val (bg, fg) = when (banner.severity) {
         Severity.WARNING -> BoardColors.WarningBg to BoardColors.WarningText
         Severity.ADVISORY -> BoardColors.AdvisoryBg to BoardColors.AdvisoryText
@@ -333,17 +345,23 @@ private fun BannerView(banner: Banner) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(bg, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .background(bg, RoundedCornerShape(8.dp))
+            .clickable(enabled = banner.detail != null) { onOpen(banner) }
+            .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         banner.badge?.let {
             Pill(it, Color.Black.copy(alpha = 0.35f), fg)
             Spacer(Modifier.width(8.dp))
         }
-        Column(Modifier.weight(1f)) {
-            Text(banner.title, style = BoardType.Label.copy(fontWeight = FontWeight.SemiBold), color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            banner.detail?.let { Text(it, style = BoardType.Small, color = fg.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
+        Text(
+            banner.title,
+            style = BoardType.Small.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (banner.detail != null) Text("  ›", style = BoardType.Small.copy(fontSize = 15.sp), color = fg.copy(alpha = 0.8f))
     }
 }
 

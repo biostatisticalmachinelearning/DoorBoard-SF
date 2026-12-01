@@ -12,6 +12,7 @@ import doorboard.core.net.OkHttpFetcher
 import doorboard.core.ratelimit.RateLimiter
 import doorboard.core.repo.AlertsRepository
 import doorboard.core.repo.BartRepository
+import doorboard.core.repo.EnvironmentRepository
 import doorboard.core.repo.SetupRepository
 import doorboard.core.repo.TransitRepository
 import doorboard.core.repo.WeatherRepository
@@ -43,6 +44,7 @@ class AppContainer(context: Context) {
     val setup = SetupRepository(http, limiter, cache, clock, transit)
     val weather = WeatherRepository(http, cache, clock)
     val serviceHours = DataStoreServiceHours(store)
+    val environment = EnvironmentRepository(http, cache, clock)
     val alerts = AlertsRepository(http, limiter, cache, clock, sf511Key = { settingsStore.current().sf511Key }, bartKey = { settingsStore.current().bartKey })
 
     companion object {

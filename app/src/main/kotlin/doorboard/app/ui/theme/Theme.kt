@@ -50,6 +50,7 @@ object BoardColors {
     val AlertRed = Color(0xFFFF5252)
     val AlertBoxBg = Color(0xFF7A1414)
     val InfoBoxBg = Color(0xFF123A63)
+    val AdvisoryBoxBg = Color(0xFF5A3A06)
 }
 
 private val TabularNums = "tnum"

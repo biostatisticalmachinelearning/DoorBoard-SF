@@ -159,8 +159,12 @@ Portrait, dark theme, large type readable from 1.5 m. Arrival minutes ≥ 28 sp,
 
 1. **Status line.** On phones with a camera notch at the top, it sits in the strip beside the notch (split around the cutout reported by Android): time and short date ("Mon 30") on the left; "↻ 10:21p" (last update, red when stale), battery and ⚙ on the right. Without a usable top cutout it gets its own row: time, date, "Updated 9:13p" (red when transit data is over 3 min old); on the right, battery % (red below 20%, bolt while charging), the 511 count "12/60" (red at 55), and the settings ⚙ (**long-press** opens settings). No footer: data credits (511.org, BART, Open-Meteo CC BY 4.0, NWS) are in Settings → About.
 2. **Banners** (only when present, stacked, newest/most severe first, at most 3 then "+N more"):
-   - Only two things are banners: "Set a weather location" (no weather card yet) and the pinned note.
-   - Everything else lives behind an ⓘ on its card: transit advisories, the 511 limit, a missing or rejected 511 key (red ⓘ on each 511 card), and "Rain starting/stopping in ~N min" (blue ⓘ and blue outline on the weather card). NWS alerts and bad air quality will join the weather card's ⓘ.
+   - Banners are one slim line; tapping one opens its full text. Only these are banners:
+     - **Red:** NWS alerts with severity *Severe* or *Extreme* (tsunami, hurricane, tornado, flash flood, red flag, evacuation, shelter in place…).
+     - **Amber:** air quality at or over the AQI threshold (default 100), with the EPA category.
+     - **Neutral:** the pinned note; "Set a weather location" (setup only).
+   - Everything else lives behind an ⓘ on its card: transit advisories, the 511 limit, a missing or rejected 511 key (red ⓘ on each 511 card); on the weather card, other NWS alerts (advisories, watches, statements; amber ⓘ and outline) and "Rain starting/stopping in ~N min" (blue when that's all there is).
+   - Earthquakes are out of scope: NWS doesn't issue them and early warning isn't a public feed. Tsunami warnings arrive through NWS.
    - Neutral: street sweeping / trash reminder, pinned note.
 3. **Transit** (about 55% of the height), as cards in the configured order:
    - Each stop card: label and direction; one row per line with a route badge, destination and up to three times: `3 · 11 · 19 min`.
