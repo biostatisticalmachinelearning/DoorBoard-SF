@@ -19,6 +19,9 @@ It only works while the screen is on — nothing runs in the background — so a
 
 *Screenshots use demo mode; all stop names are made up.*
 
+
+Sister project: [DoorBoard Hamburg](https://github.com/biostatisticalmachinelearning/DoorBoard-Hamburg), live hvv departures on an iPhone or Android Home Screen via a free Cloudflare relay.
+
 ## Features
 
 - **Leave-in chips and greying.** Set how long the walk to each stop takes; buses you can't make are dimmed and the next catchable one says *"Leave in 4 min"*.
@@ -49,7 +52,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@17
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-git clone https://github.com/biostatisticalmachinelearning/doorboard.git
+git clone https://github.com/biostatisticalmachinelearning/DoorBoard-SF.git
 cd doorboard
 ./gradlew test installDebug      # phone connected with USB debugging on
 ```
