@@ -55,13 +55,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             DoorBoardTheme {
                 val boardVm: BoardViewModel = viewModel(factory = viewModelFactory {
-                    initializer { BoardViewModel(c.settingsStore.settings, c.transit, c.bart, c.throttle, c.weather, c.alerts, c.clock, hoursStore = c.serviceHours, environment = c.environment) }
+                    initializer { BoardViewModel(c.settingsStore.settings, c.transit, c.bart, c.throttle, c.weather, c.alerts, c.clock, hoursStore = c.serviceHours, environment = c.environment, tripUpdates = c.tripUpdates) }
                 })
                 val setupVm: SetupViewModel = viewModel(factory = viewModelFactory {
                     initializer { SetupViewModel(c.settingsStore, c.setup, c.transit, c.bart, c.weather, c.throttle) }
                 })
                 val settings by boardVm.settings.collectAsStateWithLifecycle()
                 val state by boardVm.state.collectAsStateWithLifecycle()
+                val moreTimes by boardVm.moreTimes.collectAsStateWithLifecycle()
                 var showSettings by rememberSaveable { mutableStateOf(false) }
 
                 val lifecycleOwner = LocalLifecycleOwner.current
@@ -90,6 +91,8 @@ class MainActivity : ComponentActivity() {
                             device = device,
                             use24h = DateFormat.is24HourFormat(this),
                             onOpenSettings = { showSettings = true },
+                            moreTimes = moreTimes,
+                            onExpand = { boardVm.loadMoreTimes(it) },
                         )
                     }
                 }
