@@ -84,14 +84,14 @@ fun TransitCardView(
         }
         if (card.groups.size <= 1) {
             card.groups.firstOrNull()?.lines?.forEach { line ->
-                LineRow(line, now, zone, use24h, card.walkMinutes)
+                LineRow(line, now, zone, use24h, card.walkMinutes, card.isStale)
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 2.dp)) {
                 card.groups.forEach { group ->
                     Column(Modifier.weight(1f)) {
                         group.title?.let { Text(it, style = BoardType.Small, color = BoardColors.TextMuted) }
-                        group.lines.forEach { line -> StackedLineCell(line, now, zone, use24h, card.walkMinutes) }
+                        group.lines.forEach { line -> StackedLineCell(line, now, zone, use24h, card.walkMinutes, card.isStale) }
                     }
                 }
             }
@@ -101,7 +101,7 @@ fun TransitCardView(
 
 /** One line on a single-column card: badge · destination · times. */
 @Composable
-private fun LineRow(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int) {
+private fun LineRow(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int, stale: Boolean) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
@@ -115,13 +115,13 @@ private fun LineRow(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Bo
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
-        Times(line, now, zone, use24h, walk, compact = false)
+        Times(line, now, zone, use24h, walk, compact = false, stale = stale)
     }
 }
 
 /** One destination in a multi-column card (BART): name above, times below. */
 @Composable
-private fun StackedLineCell(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int) {
+private fun StackedLineCell(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int, stale: Boolean) {
     Column(Modifier.padding(vertical = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (line.lineName.isBlank()) ColorDot(line.colorHex) else RouteBadge(line)
@@ -134,12 +134,12 @@ private fun StackedLineCell(line: LineDepartures, now: Instant, zone: ZoneId, us
                 modifier = Modifier.padding(start = 6.dp),
             )
         }
-        Times(line, now, zone, use24h, walk, compact = true)
+        Times(line, now, zone, use24h, walk, compact = true, stale = stale)
     }
 }
 
 @Composable
-private fun Times(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int, compact: Boolean) {
+private fun Times(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int, compact: Boolean, stale: Boolean) {
     val upcoming = ArrivalMath.upcoming(line.arrivals, now)
     when {
         upcoming.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState(), enabled = false)) {
@@ -163,6 +163,8 @@ private fun Times(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Bool
             color = BoardColors.TextMuted,
             maxLines = 1,
         )
+        // Old data (e.g. the first second after a morning wake): fresh times are on the way.
+        stale -> Text("Updating…", style = BoardType.Label, color = BoardColors.TextMuted)
         else -> Text("No predictions", style = BoardType.Label, color = BoardColors.TextMuted)
     }
 }
