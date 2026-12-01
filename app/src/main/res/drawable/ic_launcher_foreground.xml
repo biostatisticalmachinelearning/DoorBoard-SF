@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A door with a small departure board: green "live" rows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF1C222B" android:pathData="M34,26h40a4,4 0 0 1 4,4v52H30V30a4,4 0 0 1 4,-4z" />
+    <path android:fillColor="#FF4ADE80" android:pathData="M38,36h22v5H38z" />
+    <path android:fillColor="#FF4ADE80" android:pathData="M38,46h16v5H38z" />
+    <path android:fillColor="#FF8A939E" android:pathData="M38,56h20v5H38z" />
+    <path android:fillColor="#FFFFC94D" android:pathData="M68,58m-3,0a3,3 0 1 1 6,0a3,3 0 1 1 -6,0" />
+</vector>
