@@ -4,6 +4,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -59,3 +60,21 @@ fun Modifier.stripedBorder(colors: List<Color>, width: Dp = 2.dp, corner: Dp = 1
         }
     }
 }
+
+/**
+ * A thin always-visible scroll bar on the right edge, shown only when there's more to scroll,
+ * so long notices obviously scroll. Put it *before* `verticalScroll(state)` in the chain.
+ */
+fun Modifier.verticalScrollbar(state: androidx.compose.foundation.ScrollState, color: Color = Color.White, width: Dp = 3.dp): Modifier =
+    this.drawWithContent {
+        drawContent()
+        val max = state.maxValue
+        if (max <= 0 || max == Int.MAX_VALUE) return@drawWithContent
+        val viewport = size.height
+        val w = width.toPx()
+        val thumb = (viewport * viewport / (viewport + max)).coerceAtLeast(w * 6)
+        val top = (viewport - thumb) * state.value / max
+        val x = size.width - w
+        drawRoundRect(color.copy(alpha = 0.25f), topLeft = Offset(x, 0f), size = Size(w, viewport), cornerRadius = CornerRadius(w / 2, w / 2))
+        drawRoundRect(color.copy(alpha = 0.85f), topLeft = Offset(x, top), size = Size(w, thumb), cornerRadius = CornerRadius(w / 2, w / 2))
+    }
