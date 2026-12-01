@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
                     initializer { BoardViewModel(c.settingsStore.settings, c.transit, c.bart, c.limiter, c.weather, c.alerts, c.clock) }
                 })
                 val setupVm: SetupViewModel = viewModel(factory = viewModelFactory {
-                    initializer { SetupViewModel(c.settingsStore, c.setup, c.transit, c.bart, c.weather) }
+                    initializer { SetupViewModel(c.settingsStore, c.setup, c.transit, c.bart, c.weather, c.limiter) }
                 })
                 val settings by boardVm.settings.collectAsStateWithLifecycle()
                 val state by boardVm.state.collectAsStateWithLifecycle()

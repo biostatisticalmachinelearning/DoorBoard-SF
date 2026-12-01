@@ -9,6 +9,7 @@ import doorboard.core.geo.LocationInput
 import doorboard.core.geo.Operator
 import doorboard.core.geo.StopLookup
 import doorboard.core.net.ParseException
+import doorboard.core.ratelimit.RateLimiter
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.FetchStatus
 import doorboard.core.repo.Fetched
@@ -32,7 +33,11 @@ class SetupViewModel(
     private val transit: TransitRepository,
     private val bart: BartRepository,
     private val weather: WeatherRepository,
+    private val limiter: RateLimiter,
 ) : ViewModel() {
+    /** 511 requests in the last rolling hour (60 allowed). */
+    suspend fun quotaUsed(): Int = limiter.used()
+
     val settings: StateFlow<Settings?> = store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _operators = MutableStateFlow<List<Operator>>(emptyList())
