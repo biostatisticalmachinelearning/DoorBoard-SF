@@ -10,6 +10,7 @@ import doorboard.core.model.TimeSource
 import doorboard.core.model.TransitCard
 import doorboard.core.sf511.StopPrediction
 import java.time.Instant
+import java.time.ZoneId
 
 /** Turns parsed 511 predictions for one configured stop into a board card. */
 object StopCardBuilder {
@@ -19,6 +20,8 @@ object StopCardBuilder {
         fetchedAt: Instant?,
         now: Instant,
         isStale: Boolean = false,
+        hours: (lineId: String) -> LineHours? = { null },
+        zone: ZoneId = ZoneId.systemDefault(),
     ): TransitCard {
         val wanted = config.lines.map { it.trim() }.filter { it.isNotEmpty() }
         val byLine = predictions.groupBy { it.lineRef.uppercase() }
@@ -34,7 +37,7 @@ object StopCardBuilder {
             val destination = preds.firstOrNull { it.arrival == firstUp?.time }?.destination ?: preds.firstOrNull()?.destination.orEmpty()
             val badge = preds.firstOrNull()?.lineRef ?: lineId
             val annotated = LastService.apply(LineDepartures(badge, badge, destination, arrivals = arrivals), now)
-            annotated.copy(arrivals = ArrivalMath.upcoming(annotated.arrivals, now))
+            withLearnedHours(annotated, hours(badge), now, zone)
         }
         return TransitCard(
             id = config.id,
@@ -47,6 +50,43 @@ object StopCardBuilder {
             isStale = isStale,
         )
     }
+}
+
+/** How close (minutes) an arrival must be to the learned last trip to be tagged LAST. */
+private const val LAST_TRIP_WINDOW = 10
+
+/**
+ * Applies what the board has learned about a line's hours: tags the final predicted arrival
+ * LAST when it's near the learned last trip, and explains an empty line ("no more tonight",
+ * "first ~6:02a"). Without learned hours the line is unchanged.
+ */
+private fun withLearnedHours(line: LineDepartures, h: LineHours?, now: Instant, zone: ZoneId): LineDepartures {
+    var arrivals = line.arrivals
+    val final = arrivals.lastOrNull()
+    if (h?.lastTrip != null && final != null && arrivals.none { it.isLastOfDay } &&
+        clockDistance(final.time.atZone(zone).toLocalTime(), h.lastTrip) <= LAST_TRIP_WINDOW
+    ) {
+        arrivals = arrivals.dropLast(1) + final.copy(isLastOfDay = true)
+    }
+    val result = line.copy(arrivals = ArrivalMath.upcoming(arrivals, now))
+    if (result.arrivals.isNotEmpty() || result.resumesAt != null || h == null) return result
+    val next = h.nextFirstTrip?.let { nextOccurrence(it, now, zone) }
+    return when {
+        h.ended -> result.copy(ended = true, resumesAt = next)
+        h.notStarted -> result.copy(notStarted = true, resumesAt = next)
+        else -> result
+    }
+}
+
+private fun clockDistance(a: java.time.LocalTime, b: java.time.LocalTime): Int {
+    val d = Math.floorMod(a.toSecondOfDay() / 60 - b.toSecondOfDay() / 60, 1440)
+    return minOf(d, 1440 - d)
+}
+
+private fun nextOccurrence(t: java.time.LocalTime, now: Instant, zone: ZoneId): Instant {
+    val local = now.atZone(zone)
+    val today = local.toLocalDate().atTime(t).atZone(zone)
+    return (if (today.toInstant().isAfter(now)) today else today.plusDays(1)).toInstant()
 }
 
 /** Turns a BART departures response into a two-column (North / South) card. */
