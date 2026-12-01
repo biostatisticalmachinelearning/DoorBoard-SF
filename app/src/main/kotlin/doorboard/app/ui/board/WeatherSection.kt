@@ -31,14 +31,14 @@ import kotlin.math.roundToInt
 @Composable
 fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Modifier, onAlertsClick: () -> Unit = {}) {
     val hasAlerts = panel.alerts.isNotEmpty()
-    // Amber for an NWS advisory; blue when it's only about rain.
-    val alertColor = if (panel.alerts.any { it.severity == doorboard.core.model.Severity.ADVISORY }) BoardColors.Windy else BoardColors.Rain
+    // One colour per kind of alert: orange for NWS advisories, blue for rain; striped when both.
+    val alertColors = panel.alerts.alertColors()
     Column(
         modifier
             .fillMaxWidth()
             .background(BoardColors.Surface, RoundedCornerShape(12.dp))
             // Rain soon: a blue outline and a blue ⓘ, so it's noticed without a banner.
-            .then(if (hasAlerts) Modifier.border(2.dp, alertColor, RoundedCornerShape(12.dp)) else Modifier)
+            .stripedBorder(alertColors, width = 2.dp, corner = 12.dp, segment = 28.dp)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         // Line 1: now.
@@ -53,7 +53,7 @@ fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Mo
                     color = BoardColors.TextSecondary,
                 )
             }
-            if (hasAlerts) AlertIcon(onClick = onAlertsClick, color = alertColor)
+            if (hasAlerts) AlertIcon(onClick = onAlertsClick, colors = alertColors)
         }
         // Line 2: summaries, with the rain jacket chip when it's needed.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
