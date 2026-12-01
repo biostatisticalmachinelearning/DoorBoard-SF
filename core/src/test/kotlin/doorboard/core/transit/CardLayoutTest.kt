@@ -45,6 +45,13 @@ class CardLayoutTest {
         assertEquals(cards, CardLayout.mergeSameTitle(cards))
     }
 
+    @Test fun `advisories from both directions are combined, without duplicates`() {
+        val shared = doorboard.core.model.Banner(doorboard.core.model.Severity.WARNING, "14 detour", badge = "14")
+        val onlyB = doorboard.core.model.Banner(doorboard.core.model.Severity.WARNING, "49 stop moved", badge = "49")
+        val merged = CardLayout.mergeSameTitle(listOf(stop("a", "X", "N").copy(alerts = listOf(shared)), stop("b", "X", "S").copy(alerts = listOf(shared, onlyB))))
+        assertEquals(listOf(shared, onlyB), merged.single().alerts)
+    }
+
     @Test fun `notices from both stops are kept`() {
         val merged = CardLayout.mergeSameTitle(listOf(stop("a", "X", "N", notice = "Stale"), stop("b", "X", "S", notice = null)))
         assertEquals("Stale", merged.single().notice)

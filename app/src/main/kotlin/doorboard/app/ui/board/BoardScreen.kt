@@ -2,6 +2,9 @@ package doorboard.app.ui.board
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -28,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import doorboard.app.DeviceStatus
 import doorboard.app.ui.theme.BoardColors
 import doorboard.app.ui.theme.BoardType
@@ -37,6 +44,7 @@ import doorboard.core.model.Banner
 import doorboard.core.model.BoardState
 import doorboard.core.model.FooterInfo
 import doorboard.core.model.Severity
+import doorboard.core.model.TransitCard
 import doorboard.core.transit.CardLayout
 import java.time.Instant
 import java.time.ZoneId
@@ -52,28 +60,82 @@ fun BoardScreen(
     use24h: Boolean,
     onOpenSettings: () -> Unit,
 ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(BoardColors.Background)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Header(state, device, use24h)
-        BannerStack(state.banners)
-        val scroll = rememberScrollState()
-        Box(Modifier.weight(1f)) {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(scroll),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val cards = remember(state.transit) { CardLayout.mergeSameTitle(state.transit) }
-                cards.forEach { TransitCardView(it, state.now, state.zone, use24h) }
+    var openAlerts by remember { mutableStateOf<TransitCard?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(BoardColors.Background)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Header(state, device, use24h)
+            BannerStack(state.banners)
+            val scroll = rememberScrollState()
+            Box(Modifier.weight(1f)) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val cards = remember(state.transit) { CardLayout.mergeSameTitle(state.transit) }
+                    cards.forEach { card -> TransitCardView(card, state.now, state.zone, use24h, onAlertsClick = { openAlerts = card }) }
+                }
+                if (scroll.value < scroll.maxValue) MoreBelowHint(Modifier.align(Alignment.BottomCenter))
             }
-            if (scroll.value < scroll.maxValue) MoreBelowHint(Modifier.align(Alignment.BottomCenter))
+            state.weather?.let { WeatherSection(it, use24h) }
+            Footer(state.footer, state.zone, use24h, onOpenSettings)
         }
-        state.weather?.let { WeatherSection(it, use24h) }
-        Footer(state.footer, state.zone, use24h, onOpenSettings)
+        openAlerts?.let { card -> AdvisoryPopup(card, onDismiss = { openAlerts = null }) }
+    }
+}
+
+/**
+ * A card's service advisories in a red box over the board: the most pertinent first, then
+ * system-wide notices. A tap anywhere closes it.
+ */
+@Composable
+private fun AdvisoryPopup(card: TransitCard, onDismiss: () -> Unit) {
+    val dismiss = remember { MutableInteractionSource() }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.6f))
+            .clickable(interactionSource = dismiss, indication = null, onClick = onDismiss)
+            .padding(16.dp),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(BoardColors.AlertBoxBg, RoundedCornerShape(14.dp))
+                .border(2.dp, BoardColors.AlertRed, RoundedCornerShape(14.dp))
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(card.title, style = BoardType.CardTitle.copy(fontSize = 20.sp), color = Color.White)
+            val (pertinent, systemWide) = card.alerts.partition { it.severity == Severity.WARNING }
+            pertinent.forEach { AdvisoryItem(it) }
+            if (systemWide.isNotEmpty()) {
+                if (pertinent.isNotEmpty()) Text("System-wide", style = BoardType.Small.copy(fontWeight = FontWeight.Bold), color = Color.White.copy(alpha = 0.7f))
+                systemWide.forEach { AdvisoryItem(it) }
+            }
+            Text("Tap anywhere to close", style = BoardType.Small, color = Color.White.copy(alpha = 0.6f))
+        }
+    }
+}
+
+@Composable
+private fun AdvisoryItem(alert: Banner) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            alert.badge?.let {
+                Pill(it, Color.Black.copy(alpha = 0.35f), Color.White)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(alert.title, style = BoardType.Label.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+        }
+        alert.detail?.let { Text(it, style = BoardType.Small.copy(fontSize = 15.sp, lineHeight = 20.sp), color = Color.White.copy(alpha = 0.9f), modifier = Modifier.padding(top = 4.dp)) }
     }
 }
 
@@ -100,29 +162,31 @@ private fun Header(state: BoardState, device: DeviceStatus, use24h: Boolean) {
             style = BoardType.Clock,
             color = BoardColors.TextPrimary,
         )
-        Column(Modifier.padding(start = 10.dp)) {
-            Text(local.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())), style = BoardType.Label, color = BoardColors.TextSecondary)
-            Text(local.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())), style = BoardType.Label, color = BoardColors.TextSecondary)
-        }
+        Text(
+            local.format(DateTimeFormatter.ofPattern("EEE MMM d", Locale.getDefault())),
+            style = BoardType.Small.copy(fontSize = 15.sp),
+            color = BoardColors.TextSecondary,
+            modifier = Modifier.padding(start = 10.dp),
+        )
         Spacer(Modifier.weight(1f))
         if (state.isDemo) {
             Pill("DEMO", BoardColors.AdvisoryBg, BoardColors.AdvisoryText)
             Spacer(Modifier.width(10.dp))
         }
-        Column(horizontalAlignment = Alignment.End) {
-            device.batteryPercent?.let { pct ->
-                val low = pct < 20 && !device.charging
-                Text(
-                    (if (device.charging) "⚡" else "") + "$pct%",
-                    style = BoardType.Label.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (low) BoardColors.Stale else BoardColors.TextSecondary,
-                )
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (device.wifiConnected) "Wi-Fi" else "No Wi-Fi",
                 style = BoardType.Small,
                 color = if (device.wifiConnected) BoardColors.TextMuted else BoardColors.Stale,
             )
+            device.batteryPercent?.let { pct ->
+                val low = pct < 20 && !device.charging
+                Text(
+                    "  " + (if (device.charging) "⚡" else "") + "$pct%",
+                    style = BoardType.Small.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                    color = if (low) BoardColors.Stale else BoardColors.TextSecondary,
+                )
+            }
         }
     }
 }

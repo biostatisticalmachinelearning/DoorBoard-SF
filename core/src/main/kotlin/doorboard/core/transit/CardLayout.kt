@@ -41,5 +41,6 @@ object CardLayout {
         notice = listOfNotNull(a.notice, b.notice).distinct().joinToString(" · ").ifEmpty { null },
         fetchedAt = listOfNotNull(a.fetchedAt, b.fetchedAt).minOrNull(),
         isStale = a.isStale || b.isStale,
+        alerts = (a.alerts + b.alerts).distinct(),
     )
 }
