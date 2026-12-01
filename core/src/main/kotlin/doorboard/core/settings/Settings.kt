@@ -33,6 +33,9 @@ data class Settings(
     val weatherAlerts: Boolean = true,
     val transitAlerts: Boolean = true,
     val pinnedNote: String = "",
+    /** Screen brightness (%) in the middle of the day, and in the morning / at night. */
+    val dayBrightness: Int = 90,
+    val nightBrightness: Int = 60,
     val demoMode: Boolean = false,
     val setupComplete: Boolean = false,
 ) {
@@ -86,6 +89,8 @@ object SettingsCodec {
             aqiThreshold = s.aqiThreshold.coerceIn(0, 500),
             uvThreshold = s.uvThreshold.coerceIn(0, 15),
             windyGust = s.windyGust.coerceIn(0.0, 200.0),
+            dayBrightness = s.dayBrightness.coerceIn(5, 100),
+            nightBrightness = s.nightBrightness.coerceIn(5, 100),
             setupComplete = s.setupComplete || stops.isNotEmpty() || location != null,
         )
     }
