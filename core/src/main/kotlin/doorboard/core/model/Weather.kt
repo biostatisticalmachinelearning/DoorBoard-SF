@@ -68,4 +68,6 @@ data class Forecast(
     val days: List<DayForecast>,
     val quarterHours: List<QuarterHour> = emptyList(),
     val units: UnitSystem = UnitSystem.IMPERIAL,
+    /** IANA zone of the forecast location; all LocalDateTimes above are in it. */
+    val timezone: String = "UTC",
 )

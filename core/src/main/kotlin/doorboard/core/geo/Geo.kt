@@ -43,6 +43,22 @@ object LocationInput {
         return if (streetAddress.matches(t) && !t.all { it.isDigit() }) LocationQuery.Address(t) else LocationQuery.Place(t)
     }
 
+    /**
+     * The label saved with the weather location. Never keeps a street address: for an address
+     * match it keeps only the city and state ("San Francisco, CA").
+     */
+    fun storedLabel(label: String): String {
+        if (classify(label) is LocationQuery.Coordinates) return "Weather location"
+        val parts = label.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return "Weather location"
+        val isAddress = parts.first().firstOrNull()?.isDigit() == true
+        val kept = if (isAddress) parts.drop(1).take(2) else parts.take(2)
+        return kept.joinToString(", ") { part -> if (part.length > 2 && part == part.uppercase()) titleCase(part) else part }
+            .ifBlank { "Weather location" }
+    }
+
+    private fun titleCase(s: String) = s.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+
     /** Two decimals is about 1 km: plenty for weather, and doesn't pinpoint a home. */
     fun round2(x: Double): Double = BigDecimal(x).setScale(2, RoundingMode.HALF_UP).toDouble()
 }

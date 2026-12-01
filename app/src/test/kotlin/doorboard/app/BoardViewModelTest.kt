@@ -9,6 +9,7 @@ import doorboard.core.ratelimit.RateLimiter
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.InMemoryBodyCache
 import doorboard.core.repo.TransitRepository
+import doorboard.core.repo.WeatherRepository
 import doorboard.core.settings.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,6 +47,34 @@ private class CountingFetcher : HttpFetcher {
     }
 }
 
+/** Records when each request starts and finishes; transit responses take [transitMs] of virtual time. */
+private class SlowFetcher(private val scope: TestScope, private val transitMs: Long) : HttpFetcher {
+    data class Call(val source: String, val startedAt: Long, var finishedAt: Long = -1)
+    val calls = mutableListOf<Call>()
+    override suspend fun get(request: HttpRequest): HttpResult {
+        val call = Call(request.source, scope.testScheduler.currentTime).also { calls += it }
+        if (request.source != "weather") kotlinx.coroutines.delay(transitMs)
+        call.finishedAt = scope.testScheduler.currentTime
+        return HttpResult.Ok(200, if (request.source == "bart") EMPTY_BART else EMPTY_STOP)
+    }
+}
+
+/** A tiny valid Open-Meteo response (UTC) covering the test's virtual morning. */
+private const val FORECAST = """{"timezone":"UTC","current":{"temperature_2m":55,"apparent_temperature":54,"weather_code":2,"wind_speed_10m":5,"wind_gusts_10m":9,"is_day":1},
+  "hourly":{"time":["2026-12-01T16:00","2026-12-01T17:00","2026-12-01T18:00"],"temperature_2m":[55,56,57],"precipitation_probability":[0,0,0],"precipitation":[0,0,0],
+  "weather_code":[2,2,3],"wind_speed_10m":[5,6,7],"wind_gusts_10m":[9,10,11],"is_day":[1,1,1]}}"""
+
+/** Answers every source with a valid body. */
+private class AllGoodFetcher : HttpFetcher {
+    override suspend fun get(request: HttpRequest): HttpResult = HttpResult.Ok(200, when (request.source) {
+        "weather" -> FORECAST
+        "bart" -> EMPTY_BART
+        else -> EMPTY_STOP
+    })
+}
+
+private const val EMPTY_BART = """{"root":{"station":[{"name":"Embarcadero","abbr":"EMBR"}]}}"""
+
 private const val EMPTY_STOP = """{"ServiceDelivery":{"StopMonitoringDelivery":{"MonitoredStopVisit":[]}}}"""
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -63,7 +92,7 @@ class BoardViewModelTest {
             MutableStateFlow(settings),
             TransitRepository(http, limiter, cache, clock, apiKey = { settings.sf511Key }),
             BartRepository(http, cache, clock, apiKey = { settings.bartKey }),
-            limiter, clock, zone = { ZoneOffset.UTC },
+            limiter, WeatherRepository(http, cache, clock), clock, zone = { ZoneOffset.UTC },
         )
     }
 
@@ -89,6 +118,65 @@ class BoardViewModelTest {
         assertEquals("Market & 4th", vm.state.value!!.transit.single().title)
         advanceTimeBy(60_500)
         assertEquals(2, http.requests.size)
+        job.cancel()
+    }
+
+    private val withWeather = live.copy(
+        stops = listOf(StopConfig("a", "SF", "1", "A"), StopConfig("b", "SF", "2", "B"), StopConfig("c", "SF", "3", "C")),
+        bart = doorboard.core.model.BartConfig("EMBR", "Embarcadero"),
+        location = doorboard.core.settings.WeatherLocation(37.79, -122.40, "Downtown"),
+    )
+
+    @Test fun `on wake, transit is fetched before any weather download`() = runTest {
+        val http = SlowFetcher(this, transitMs = 3_000)
+        val vm = vm(withWeather, http)
+        val job = launch { vm.runWhileResumed() }
+        advanceTimeBy(15_000)
+        val weather = http.calls.first { it.source == "weather" }
+        val transit = http.calls.filter { it.source != "weather" }.take(4)
+        assertEquals(4, transit.size)
+        assertTrue("weather started at ${weather.startedAt}, transit finished at ${transit.maxOf { it.finishedAt }}",
+            weather.startedAt >= transit.maxOf { it.finishedAt })
+        job.cancel()
+    }
+
+    @Test fun `stops are requested in parallel, not one after another`() = runTest {
+        val http = SlowFetcher(this, transitMs = 3_000)
+        val vm = vm(withWeather, http)
+        val job = launch { vm.runWhileResumed() }
+        advanceTimeBy(1_000)
+        // All three stops and BART have started within the 200 ms stagger, despite 3 s responses.
+        assertEquals(4, http.calls.count { it.source != "weather" })
+        job.cancel()
+    }
+
+    @Test fun `weather is not held back forever by a hung transit request`() = runTest {
+        val http = SlowFetcher(this, transitMs = 60_000)
+        val vm = vm(withWeather, http)
+        val job = launch { vm.runWhileResumed() }
+        advanceTimeBy(11_000)
+        assertTrue(http.calls.any { it.source == "weather" })
+        job.cancel()
+    }
+
+    @Test fun `weather survives a transit settings change such as a new key`() = runTest {
+        val settings = MutableStateFlow(withWeather)
+        val clock = SchedulerClock(this, start)
+        val limiter = RateLimiter(InMemoryRequestLogStore(), clock)
+        val cache = InMemoryBodyCache()
+        val http = AllGoodFetcher()
+        val vm = BoardViewModel(
+            settings,
+            TransitRepository(http, limiter, cache, clock, apiKey = { settings.value.sf511Key }),
+            BartRepository(http, cache, clock, apiKey = { settings.value.bartKey }),
+            limiter, WeatherRepository(http, cache, clock), clock, zone = { ZoneOffset.UTC },
+        )
+        val job = launch { vm.runWhileResumed() }
+        advanceTimeBy(5_000)
+        assertTrue("weather shown after wake", vm.state.value!!.weather != null)
+        settings.value = settings.value.copy(sf511Key = "new-key")
+        advanceTimeBy(2_000)
+        assertTrue("weather still shown after the key changed", vm.state.value!!.weather != null)
         job.cancel()
     }
 

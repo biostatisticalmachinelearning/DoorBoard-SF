@@ -14,8 +14,15 @@ import doorboard.core.repo.BartRepository
 import doorboard.core.repo.FetchStatus
 import doorboard.core.repo.Fetched
 import doorboard.core.repo.TransitRepository
+import doorboard.core.repo.WeatherRepository
+import doorboard.core.model.UnitSystem
+import doorboard.core.settings.WeatherLocation
 import doorboard.core.settings.Settings
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +49,7 @@ class BoardViewModel(
     private val transit: TransitRepository,
     private val bart: BartRepository,
     private val limiter: RateLimiter,
+    private val weather: WeatherRepository,
     private val clock: Clock,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
 ) : ViewModel() {
@@ -58,6 +66,9 @@ class BoardViewModel(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     suspend fun runWhileResumed() = coroutineScope {
+        // Transit has priority: weather downloads wait until the first transit refresh after
+        // waking has finished (or WEATHER_MAX_WAIT_MS), so a slow link serves bus times first.
+        val transitReady = CompletableDeferred<Unit>()
         launch { countdownTicker() }
         launch {
             // Restart the refresh loop whenever the transit configuration changes.
@@ -65,11 +76,20 @@ class BoardViewModel(
                 .map { TransitConfig(it.demoMode, it.stops, it.bart, it.sf511Key, it.bartKey) }
                 .distinctUntilChanged()
                 .collectLatest { config ->
-                    if (config.demo) return@collectLatest
+                    if (config.demo || (config.stops.isEmpty() && config.bart == null)) {
+                        transitReady.complete(Unit)
+                        return@collectLatest
+                    }
                     val s = settings.filterNotNull().first()
                     showCached(s)
-                    transitLoop(s)
+                    transitLoop(s, transitReady)
                 }
+        }
+        launch {
+            settings.filterNotNull()
+                .map { if (it.demoMode) null else it.location?.let { loc -> loc to it.units } }
+                .distinctUntilChanged()
+                .collectLatest { target -> if (target != null) weatherLoop(target.first, target.second, transitReady) }
         }
     }
 
@@ -87,44 +107,73 @@ class BoardViewModel(
     private suspend fun showCached(s: Settings) {
         val stops = s.stops.mapNotNull { stop -> transit.peek(stop.agency, stop.stopCode)?.let { stop.id to it } }.toMap()
         val b = s.bart?.let { bart.peek(it.station) }
-        inputs.update { BoardInputs(it.stops + stops.filterKeys { k -> k !in it.stops }, it.bart ?: b, limiter.used()) }
+        // copy(), not a new BoardInputs: rebuilding it here once dropped the weather on every settings change.
+        inputs.update { it.copy(stops = it.stops + stops.filterKeys { k -> k !in it.stops }, bart = it.bart ?: b, quotaUsed = limiter.used()) }
         tick.value = clock.instant()
     }
 
-    private suspend fun transitLoop(s: Settings) {
+    /** Forecast: cached 30 min by the repository, so checking every 5 min costs one request per 30. */
+    private suspend fun weatherLoop(location: WeatherLocation, units: UnitSystem, transitReady: CompletableDeferred<Unit>) {
+        // Cached weather shows at once; a download waits for transit.
+        weather.peek(location, units)?.let { cached -> inputs.update { it.copy(weather = it.weather ?: cached) } }
+        withTimeoutOrNull(WEATHER_MAX_WAIT_MS) { transitReady.await() }
         while (true) {
-            refreshWithRetry(s)
+            for (backoff in RETRY_BACKOFF_MS + 0L) {
+                val r = weather.forecast(location, units)
+                if (r.data != null || r.status != FetchStatus.FAILED) {
+                    inputs.update { it.copy(weather = r) }
+                    break
+                }
+                if (r.httpCode != null || backoff == 0L) break
+                delay(backoff)
+            }
+            delay(WEATHER_CHECK_MS)
+        }
+    }
+
+    private suspend fun transitLoop(s: Settings, transitReady: CompletableDeferred<Unit>) {
+        while (true) {
+            refreshWithRetry(s, onFirstPass = { transitReady.complete(Unit) })
             delay(TRANSIT_REFRESH_MS)
         }
     }
 
     /** One refresh of every source; on a network failure (Wi-Fi reconnecting) retry after 1, 2, 4, 8 s. */
-    private suspend fun refreshWithRetry(s: Settings) {
+    private suspend fun refreshWithRetry(s: Settings, onFirstPass: () -> Unit = {}) {
         for (backoff in RETRY_BACKOFF_MS) {
             val anyOffline = refreshOnce(s)
+            onFirstPass()
             if (!anyOffline) return
             delay(backoff)
         }
         refreshOnce(s)
     }
 
-    /** Returns true if any source failed without reaching the server. */
-    private suspend fun refreshOnce(s: Settings): Boolean {
-        var offline = false
-        s.stops.forEachIndexed { i, stop ->
-            if (i > 0) delay(STAGGER_MS)
-            val r = transit.stop(stop.agency, stop.stopCode)
-            offline = offline || r.isOffline()
-            inputs.update { it.copy(stops = it.stops + (stop.id to r), quotaUsed = limiter.used()) }
+    /**
+     * Requests every stop and BART concurrently (starts staggered by [STAGGER_MS]), so one slow
+     * response never holds up the others. Each card updates as soon as its own answer arrives.
+     * Returns true if any source failed without reaching the server.
+     */
+    private suspend fun refreshOnce(s: Settings): Boolean = coroutineScope {
+        val stopJobs = s.stops.mapIndexed { i, stop ->
+            async {
+                delay(i * STAGGER_MS)
+                val r = transit.stop(stop.agency, stop.stopCode)
+                inputs.update { it.copy(stops = it.stops + (stop.id to r), quotaUsed = limiter.used()) }
+                tick.value = clock.instant()
+                r.isOffline()
+            }
         }
-        s.bart?.let { config ->
-            delay(STAGGER_MS)
-            val r: Fetched<BartEtd> = bart.departures(config.station)
-            offline = offline || r.isOffline()
-            inputs.update { it.copy(bart = r) }
+        val bartJob = s.bart?.let { config ->
+            async {
+                delay(s.stops.size * STAGGER_MS)
+                val r: Fetched<BartEtd> = bart.departures(config.station)
+                inputs.update { it.copy(bart = r) }
+                tick.value = clock.instant()
+                r.isOffline()
+            }
         }
-        tick.value = clock.instant()
-        return offline
+        (stopJobs + listOfNotNull(bartJob)).awaitAll().any { it }
     }
 
     private fun Fetched<*>.isOffline() = status == FetchStatus.FAILED && httpCode == null
@@ -133,6 +182,8 @@ class BoardViewModel(
         const val TICK_MS = 15_000L
         const val TRANSIT_REFRESH_MS = 60_000L
         const val STAGGER_MS = 200L
+        const val WEATHER_CHECK_MS = 5 * 60_000L
+        const val WEATHER_MAX_WAIT_MS = 10_000L
         val RETRY_BACKOFF_MS = listOf(1_000L, 2_000L, 4_000L, 8_000L)
     }
 }

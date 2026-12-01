@@ -12,6 +12,7 @@ import doorboard.core.ratelimit.RateLimiter
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.SetupRepository
 import doorboard.core.repo.TransitRepository
+import doorboard.core.repo.WeatherRepository
 import okhttp3.OkHttpClient
 import java.time.Clock
 import java.util.concurrent.TimeUnit
@@ -38,6 +39,7 @@ class AppContainer(context: Context) {
     val transit = TransitRepository(http, limiter, cache, clock, apiKey = { settingsStore.current().sf511Key })
     val bart = BartRepository(http, cache, clock, apiKey = { settingsStore.current().bartKey })
     val setup = SetupRepository(http, limiter, cache, clock, transit)
+    val weather = WeatherRepository(http, cache, clock)
 
     companion object {
         const val NET_TAG = "DoorBoard.Net"

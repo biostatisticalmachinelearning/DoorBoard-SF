@@ -42,3 +42,17 @@ class LocationInputTest {
         assertEquals(-122.4, LocationInput.round2(-122.40), 0.0)
     }
 }
+
+class StoredLabelTest {
+    @Test fun `street addresses keep only the city`() {
+        org.junit.Assert.assertEquals("San Francisco, CA", LocationInput.storedLabel("1 DR CARLTON P GOODLETT PL, SAN FRANCISCO, CA, 94102"))
+    }
+
+    @Test fun `place names keep their first two parts`() {
+        org.junit.Assert.assertEquals("San Francisco, California", LocationInput.storedLabel("San Francisco, California, US"))
+    }
+
+    @Test fun `coordinates become a neutral label`() {
+        org.junit.Assert.assertEquals("Weather location", LocationInput.storedLabel("37.7793, -122.4193"))
+    }
+}

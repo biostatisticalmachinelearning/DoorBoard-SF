@@ -14,6 +14,7 @@ import doorboard.core.model.TransitCard
 import doorboard.core.model.UnitSystem
 import doorboard.core.model.WeatherPanel
 import doorboard.core.weather.WeatherCodes
+import doorboard.core.weather.WeatherSummary
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -167,9 +168,9 @@ object DemoBoard {
             conditionText = WeatherCodes.description(current.weatherCode, current.isDay),
             high = 62.0,
             low = 51.0,
-            precipSummary = "Rain likely 1–3p, thunder possible",
-            windSummary = "Wind 6–22 mph, gusts to 34 around 2p",
-            showRainJacket = true,
+            precipSummary = WeatherSummary.precip(hours, firstHour),
+            windSummary = WeatherSummary.wind(hours, UnitSystem.IMPERIAL, 25.0),
+            showRainJacket = WeatherSummary.rainJacket(hours, 30, UnitSystem.IMPERIAL),
             uvAlert = null,
             hours = hours,
             sunrise = date.atTime(7, 1),

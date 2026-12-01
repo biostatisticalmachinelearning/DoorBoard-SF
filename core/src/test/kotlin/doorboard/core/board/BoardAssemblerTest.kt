@@ -36,7 +36,7 @@ class BoardAssemblerTest {
     private fun fresh(at: Instant = now) = Fetched(preds, at, FetchStatus.FRESH)
 
     @Test fun `cards follow the configured order, BART last`() {
-        val b = BoardAssembler.assemble(settings, BoardInputs(mapOf("a" to fresh(), "b" to fresh()), Fetched(etd, now, FetchStatus.FRESH), 7), now, zone)
+        val b = BoardAssembler.assemble(located, BoardInputs(mapOf("a" to fresh(), "b" to fresh()), Fetched(etd, now, FetchStatus.FRESH), 7), now, zone)
         assertEquals(listOf("a", "b", "bart-EMBR"), b.transit.map { it.id })
         assertFalse(b.isDemo)
         assertEquals(7, b.footer.quotaUsed)
@@ -60,26 +60,42 @@ class BoardAssemblerTest {
     }
 
     @Test fun `missing key shows a red banner`() {
-        val b = BoardAssembler.assemble(settings, BoardInputs(mapOf("a" to Fetched(null, null, FetchStatus.NO_KEY)), null, 0), now, zone)
+        val b = BoardAssembler.assemble(located, BoardInputs(mapOf("a" to Fetched(null, null, FetchStatus.NO_KEY)), null, 0), now, zone)
         assertEquals(Severity.WARNING, b.banners.single().severity)
         assertTrue(b.banners.single().title.contains("511 key"))
     }
 
     @Test fun `rejected key shows a red banner`() {
-        val b = BoardAssembler.assemble(settings, BoardInputs(mapOf("a" to Fetched(null, null, FetchStatus.FAILED, httpCode = 401)), null, 0), now, zone)
+        val b = BoardAssembler.assemble(located, BoardInputs(mapOf("a" to Fetched(null, null, FetchStatus.FAILED, httpCode = 401)), null, 0), now, zone)
         assertTrue(b.banners.single().title.contains("rejected"))
     }
 
     @Test fun `quota limited says when the next update is`() {
         val r = Fetched(preds, now.minusSeconds(120), FetchStatus.QUOTA_LIMITED, retryIn = Duration.ofMinutes(7))
-        val b = BoardAssembler.assemble(settings, BoardInputs(mapOf("a" to r), null, 55), now, zone)
+        val b = BoardAssembler.assemble(located, BoardInputs(mapOf("a" to r), null, 55), now, zone)
         assertEquals(Severity.INFO, b.banners.single().severity)
         assertEquals("Next bus update in 7 min", b.banners.single().title)
     }
 
     @Test fun `pinned note appears as an info banner`() {
-        val b = BoardAssembler.assemble(settings.copy(pinnedNote = "  Return library books "), BoardInputs(emptyMap(), null, 0), now, zone)
+        val b = BoardAssembler.assemble(located.copy(pinnedNote = "  Return library books "), BoardInputs(emptyMap(), null, 0), now, zone)
         assertEquals("Return library books", b.banners.single().title)
+    }
+
+    private val forecast = doorboard.core.weather.OpenMeteoParser.parse(Fixtures.read("openmeteo/forecast.json"), doorboard.core.model.UnitSystem.IMPERIAL)
+    private val located = settings.copy(location = doorboard.core.settings.WeatherLocation(37.79, -122.40, "Downtown"))
+
+    @Test fun `weather panel and nowcast banner appear with a forecast`() {
+        val b = BoardAssembler.assemble(located, BoardInputs(emptyMap(), null, 0, weather = Fetched(forecast, now, FetchStatus.FRESH)), now, zone)
+        assertTrue(b.weather != null)
+        // The fixture has rain in the current quarter-hour and none after.
+        assertEquals("Rain stopping in ~5 min", b.banners.single { it.severity == Severity.ADVISORY }.title)
+    }
+
+    @Test fun `no location asks for one`() {
+        val b = BoardAssembler.assemble(settings, BoardInputs(emptyMap(), null, 0), now, zone)
+        assertTrue(b.banners.any { it.title.contains("weather location") })
+        assertNull(b.weather)
     }
 
     @Test fun `no BART configured means no BART card`() {
