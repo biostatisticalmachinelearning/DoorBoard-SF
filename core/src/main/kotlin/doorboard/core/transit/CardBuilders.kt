@@ -68,7 +68,8 @@ private fun withLearnedHours(line: LineDepartures, h: LineHours?, now: Instant, 
     ) {
         arrivals = arrivals.dropLast(1) + final.copy(isLastOfDay = true)
     }
-    val result = line.copy(arrivals = ArrivalMath.upcoming(arrivals, now))
+    // Keep every upcoming arrival: the board shows three, the expanded card shows them all.
+    val result = line.copy(arrivals = ArrivalMath.upcoming(arrivals, now, max = Int.MAX_VALUE))
     if (result.arrivals.isNotEmpty() || result.resumesAt != null || h == null) return result
     val next = h.nextFirstTrip?.let { nextOccurrence(it, now, zone) }
     return when {
@@ -117,7 +118,7 @@ object BartCardBuilder {
                         arrivals = sorted.map { Arrival(base.plusSeconds(it.minutes * 60L), TimeSource.LIVE) },
                     )
                 }
-                .map { it.copy(arrivals = ArrivalMath.upcoming(it.arrivals, now)) }
+                .map { it.copy(arrivals = ArrivalMath.upcoming(it.arrivals, now, max = Int.MAX_VALUE)) }
                 .filter { it.arrivals.isNotEmpty() }
                 .sortedBy { it.arrivals.first().time }
             DepartureGroup(dir, lines)

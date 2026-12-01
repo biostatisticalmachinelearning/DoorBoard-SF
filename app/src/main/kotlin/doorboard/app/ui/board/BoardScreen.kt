@@ -100,6 +100,7 @@ private fun BoardContent(
     split: CutoutSplit?,
 ) {
     var popup by remember { mutableStateOf<Popup?>(null) }
+    var expandedId by remember { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize().background(BoardColors.Background)) {
         Column(Modifier.fillMaxSize()) {
         // With a camera notch, the status line sits in the strip beside it; otherwise it gets a row.
@@ -119,12 +120,24 @@ private fun BoardContent(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val cards = remember(state.transit) { CardLayout.mergeSameTitle(state.transit) }
-                    cards.forEach { card -> TransitCardView(card, state.now, state.zone, use24h, onAlertsClick = { popup = Popup(card.title, card.alerts) }) }
+                    cards.forEach { card ->
+                        TransitCardView(
+                            card, state.now, state.zone, use24h,
+                            onAlertsClick = { popup = Popup(card.title, card.alerts) },
+                            onExpand = { expandedId = card.id },
+                        )
+                    }
                 }
                 if (scroll.value < scroll.maxValue) MoreBelowHint(Modifier.align(Alignment.BottomCenter))
             }
             state.weather?.let { w -> WeatherSection(w, use24h, onAlertsClick = { popup = Popup("Weather", w.alerts) }) }
         }
+        }
+        // The expanded card follows live data: look it up by id on every update.
+        expandedId?.let { id ->
+            CardLayout.mergeSameTitle(state.transit).firstOrNull { it.id == id }
+                ?.let { ExpandedCard(it, state.now, state.zone, use24h, onDismiss = { expandedId = null }) }
+                ?: run { expandedId = null }
         }
         popup?.let { p -> AdvisoryPopup(p, onDismiss = { popup = null }) }
     }

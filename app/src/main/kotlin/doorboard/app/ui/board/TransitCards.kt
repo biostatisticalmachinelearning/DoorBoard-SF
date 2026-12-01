@@ -1,5 +1,6 @@
 package doorboard.app.ui.board
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.StrokeJoin
@@ -56,6 +57,7 @@ fun TransitCardView(
     use24h: Boolean,
     modifier: Modifier = Modifier,
     onAlertsClick: () -> Unit = {},
+    onExpand: () -> Unit = {},
 ) {
     val allLines = card.groups.flatMap { it.lines }
     val chip = ArrivalMath.leaveChip(allLines, now, card.walkMinutes)
@@ -68,6 +70,8 @@ fun TransitCardView(
             .background(BoardColors.Surface, RoundedCornerShape(12.dp))
             // A card with service advisories is outlined in red, with a red title, so it stands out.
             .then(if (hasAdvisories) Modifier.border(2.dp, BoardColors.AlertRed, RoundedCornerShape(12.dp)) else Modifier)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = "Show all times", onClick = onExpand)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -113,7 +117,7 @@ fun TransitCardView(
  * serves two destinations), then a small legend. The live signal icon stays green.
  */
 /** Width of one time in the compact BART view: fits "99" (26 sp) and the live icon, four per column. */
-private val COMPACT_SLOT = 37.dp
+internal val COMPACT_SLOT = 37.dp
 
 @Composable
 private fun CompactBartColumns(card: TransitCard, now: Instant) {
@@ -264,7 +268,7 @@ private fun Times(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Bool
 
 /** A single minutes value, styled so live vs scheduled is obvious from across the room. */
 @Composable
-private fun ArrivalTime(arrival: Arrival, now: Instant, catchable: Boolean) {
+internal fun ArrivalTime(arrival: Arrival, now: Instant, catchable: Boolean) {
     val live = arrival.source == TimeSource.LIVE
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -290,7 +294,7 @@ private fun ArrivalTime(arrival: Arrival, now: Instant, catchable: Boolean) {
 }
 
 @Composable
-private fun RouteBadge(line: LineDepartures) {
+internal fun RouteBadge(line: LineDepartures) {
     val bg = line.colorHex?.let { parseHex(it) } ?: BoardColors.SurfaceRaised
     Box(
         contentAlignment = Alignment.Center,
@@ -304,7 +308,7 @@ private fun RouteBadge(line: LineDepartures) {
 }
 
 @Composable
-private fun ColorDot(hex: String?) {
+internal fun ColorDot(hex: String?) {
     Box(
         Modifier
             .size(12.dp)
