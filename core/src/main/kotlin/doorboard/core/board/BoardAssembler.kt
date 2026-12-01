@@ -16,6 +16,8 @@ import doorboard.core.repo.Fetched
 import doorboard.core.settings.Settings
 import doorboard.core.sf511.StopPrediction
 import doorboard.core.transit.BartCardBuilder
+import doorboard.core.transit.ServiceHours
+import doorboard.core.transit.ServiceHoursLearner
 import doorboard.core.transit.StopCardBuilder
 import doorboard.core.weather.WeatherPanelBuilder
 import doorboard.core.weather.WeatherSummary
@@ -32,6 +34,8 @@ data class BoardInputs(
     /** 511 alerts per agency id. */
     val transitAlerts: Map<String, Fetched<List<TransitAlert>>> = emptyMap(),
     val bartAdvisories: Fetched<List<BartAdvisory>>? = null,
+    /** What the board has learned about each line's last and first trips. */
+    val serviceHours: ServiceHours = ServiceHours(),
 )
 
 /** Pure: settings + latest fetch results + time → what the board shows. */
@@ -73,7 +77,11 @@ object BoardAssembler {
         }
         val stopCards = settings.stops.map { config ->
             val f = inputs.stops[config.id]
-            val card = StopCardBuilder.build(config, f?.data.orEmpty(), f?.fetchedAt, now, isStale = stale(f))
+            val card = StopCardBuilder.build(
+                config, f?.data.orEmpty(), f?.fetchedAt, now, isStale = stale(f),
+                hours = { line -> ServiceHoursLearner.status(inputs.serviceHours, ServiceHours.key(config.agency, config.stopCode, line), now, zone) },
+                zone = zone,
+            )
             val withNotice = if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
             val advisories = if (settings.transitAlerts) AlertMatcher.forStop(inputs.transitAlerts[config.agency]?.data.orEmpty(), config, now) else emptyList()
             withNotice.copy(alerts = listOfNotNull(statusNotice(f, quotaNotice)) + advisories)

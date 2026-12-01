@@ -151,8 +151,14 @@ private fun Times(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Bool
             }
             if (!compact) Text(" min", style = BoardType.Small, color = BoardColors.TextMuted, modifier = Modifier.padding(top = 8.dp))
         }
+        line.ended -> Text(
+            "No more tonight" + (line.resumesAt?.let { " · first ~${formatClock(it, zone, use24h)}" } ?: ""),
+            style = BoardType.Small,
+            color = BoardColors.TextMuted,
+            maxLines = 1,
+        )
         line.resumesAt != null -> Text(
-            "Ended · resumes ${formatClock(line.resumesAt!!, zone, use24h)}",
+            (if (line.notStarted) "First ~" else "Next ~") + formatClock(line.resumesAt!!, zone, use24h),
             style = BoardType.Small,
             color = BoardColors.TextMuted,
             maxLines = 1,

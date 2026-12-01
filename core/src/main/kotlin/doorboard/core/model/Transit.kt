@@ -27,8 +27,12 @@ data class LineDepartures(
     /** Optional badge colour as `#RRGGBB` (BART lines carry one). */
     val colorHex: String? = null,
     val arrivals: List<Arrival>,
-    /** Set when service on this line has ended for the night: when it resumes. */
+    /** When service next starts, if nothing is predicted (tomorrow's first trip, or later today). */
     val resumesAt: Instant? = null,
+    /** Service has ended for tonight. */
+    val ended: Boolean = false,
+    /** Too early: today's first trip hasn't come yet. */
+    val notStarted: Boolean = false,
 )
 
 /** A titled column of lines inside a card, e.g. BART "North" / "South". */

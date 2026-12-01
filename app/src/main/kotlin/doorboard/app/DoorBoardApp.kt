@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.datastore.preferences.preferencesDataStore
 import doorboard.app.data.DataStoreBodyCache
 import doorboard.app.data.DataStoreRequestLog
+import doorboard.app.data.DataStoreServiceHours
 import doorboard.app.data.SettingsStore
 import doorboard.core.net.OkHttpFetcher
 import doorboard.core.ratelimit.RateLimiter
@@ -41,6 +42,7 @@ class AppContainer(context: Context) {
     val bart = BartRepository(http, cache, clock, apiKey = { settingsStore.current().bartKey })
     val setup = SetupRepository(http, limiter, cache, clock, transit)
     val weather = WeatherRepository(http, cache, clock)
+    val serviceHours = DataStoreServiceHours(store)
     val alerts = AlertsRepository(http, limiter, cache, clock, sf511Key = { settingsStore.current().sf511Key }, bartKey = { settingsStore.current().bartKey })
 
     companion object {
