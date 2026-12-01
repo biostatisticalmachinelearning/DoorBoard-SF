@@ -83,7 +83,7 @@ fun BoardScreen(
     val safeTop = if (split == null) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier
     BoxWithConstraints(Modifier.fillMaxSize().background(BoardColors.Background).then(safeTop)) {
         val base = LocalDensity.current
-        val reference = if (split != null) BoardScale.REFERENCE_HEIGHT_DP else BoardScale.REFERENCE_HEIGHT_NO_NOTCH_DP
+        val reference = split?.let { BoardScale.referenceHeightForStrip(it.height / base.density) } ?: BoardScale.REFERENCE_HEIGHT_NO_NOTCH_DP
         val scale = BoardScale.factor(maxWidth.value, maxHeight.value, reference)
         CompositionLocalProvider(LocalDensity provides Density(base.density * scale, base.fontScale)) {
             BoardContent(state, device, use24h, onOpenSettings, split)

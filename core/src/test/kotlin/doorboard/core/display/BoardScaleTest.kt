@@ -56,4 +56,13 @@ class BoardScaleTest {
     }
 
     @Test fun `huge screens are capped`() = assertEquals(BoardScale.MAX, BoardScale.factor(4000f, 8000f), 0f)
+
+    @Test fun `the reference height follows the real notch strip`() {
+        // A20e: 29 dp strip → 780 dp reference → exactly 1.
+        assertEquals(780f, BoardScale.referenceHeightForStrip(29f), 0f)
+        assertEquals(1f, BoardScale.factor(360f, 780f, BoardScale.referenceHeightForStrip(29f)), 0f)
+        // A taller 48 dp notch needs more room, so the same screen shrinks slightly.
+        val f = BoardScale.factor(360f, 780f, BoardScale.referenceHeightForStrip(48f))
+        assertEquals(780f / 799f, f, 0.001f)
+    }
 }

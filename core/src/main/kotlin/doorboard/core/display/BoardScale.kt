@@ -11,7 +11,12 @@ object BoardScale {
     const val REFERENCE_HEIGHT_DP = 780f
     /** Without a usable camera notch the status line takes its own row (about 25 dp more). */
     const val REFERENCE_HEIGHT_NO_NOTCH_DP = 805f
+    /** The board below the status strip on the reference phone (780 − its 29 dp notch strip). */
+    const val BODY_HEIGHT_DP = 751f
     const val MIN = 0.6f
+
+    /** Reference height when the status line sits in a notch strip [stripDp] tall. */
+    fun referenceHeightForStrip(stripDp: Float): Float = BODY_HEIGHT_DP + stripDp
     const val MAX = 3f
     /**
      * Scales from 0.995 to 1.03 become exactly 1, so the reference phone is never nudged by

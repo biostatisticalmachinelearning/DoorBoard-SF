@@ -91,8 +91,11 @@ fun SettingsScreen(vm: SetupViewModel, onClose: () -> Unit) {
             var snap by remember { mutableStateOf<doorboard.core.ratelimit.ThrottleSnapshot?>(null) }
             LaunchedEffect(Unit) { snap = vm.throttleSnapshot() }
             snap?.let { t ->
-                val counts = if (t.recentRemaining.isEmpty()) "none yet" else t.recentRemaining.reversed().joinToString(", ")
-                Hint("511 requests left (last ${t.recentRemaining.size.coerceAtLeast(1)} answers, newest first): $counts.")
+                val n = t.recentRemaining.size
+                Hint(
+                    if (n == 0) "511 requests left: no answers from 511 yet."
+                    else "511 requests left (last ${if (n == 1) "answer" else "$n answers"}, newest first): ${t.recentRemaining.reversed().joinToString(", ")}.",
+                )
                 Hint(
                     t.pausedFor?.let { "Paused after 511 refused a request; next try in ${it.toMinutes() + 1} min." }
                         ?: "Refreshing every ${t.refreshInterval.toMinutes()} min while the screen is on. Slows to 2, 3 or 5 min when 511 reports under 30, 20 or 10 left.",
