@@ -11,11 +11,11 @@ object ArrivalMath {
     fun minutesUntil(arrival: Instant, now: Instant): Long =
         Math.floorDiv(Duration.between(now, arrival).seconds, 60L)
 
-    /** "Now" for zero or less, otherwise the number of minutes. */
-    fun label(arrival: Instant, now: Instant): String {
-        val minutes = minutesUntil(arrival, now)
-        return if (minutes <= 0) "Now" else minutes.toString()
-    }
+    /**
+     * Whole minutes, with 0 for anything due now or just gone. A number (not "Now") keeps
+     * every time the same width, so a row of three never wraps.
+     */
+    fun label(arrival: Instant, now: Instant): String = minutesUntil(arrival, now).coerceAtLeast(0).toString()
 
     /**
      * Arrivals worth showing: drops anything that left more than a minute ago,
