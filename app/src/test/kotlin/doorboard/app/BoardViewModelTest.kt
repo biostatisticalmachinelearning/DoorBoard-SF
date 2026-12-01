@@ -6,6 +6,7 @@ import doorboard.core.net.HttpRequest
 import doorboard.core.net.HttpResult
 import doorboard.core.ratelimit.InMemoryRequestLogStore
 import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.repo.AlertsRepository
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.InMemoryBodyCache
 import doorboard.core.repo.TransitRepository
@@ -49,11 +50,11 @@ private class CountingFetcher : HttpFetcher {
 
 /** Records when each request starts and finishes; transit responses take [transitMs] of virtual time. */
 private class SlowFetcher(private val scope: TestScope, private val transitMs: Long) : HttpFetcher {
-    data class Call(val source: String, val startedAt: Long, var finishedAt: Long = -1)
+    data class Call(val source: String, val startedAt: Long, var finishedAt: Long = -1, val url: String = "")
     val calls = mutableListOf<Call>()
     override suspend fun get(request: HttpRequest): HttpResult {
-        val call = Call(request.source, scope.testScheduler.currentTime).also { calls += it }
-        if (request.source != "weather") kotlinx.coroutines.delay(transitMs)
+        val call = Call(request.source, scope.testScheduler.currentTime, url = request.url).also { calls += it }
+        if (request.source != "weather" && "servicealerts" !in request.url && "bsa.aspx" !in request.url) kotlinx.coroutines.delay(transitMs)
         call.finishedAt = scope.testScheduler.currentTime
         return HttpResult.Ok(200, if (request.source == "bart") EMPTY_BART else EMPTY_STOP)
     }
@@ -72,6 +73,8 @@ private class AllGoodFetcher : HttpFetcher {
         else -> EMPTY_STOP
     })
 }
+
+private fun SlowFetcher.Call.isAlert() = "servicealerts" in url || "bsa.aspx" in url
 
 private const val EMPTY_BART = """{"root":{"station":[{"name":"Embarcadero","abbr":"EMBR"}]}}"""
 
@@ -92,7 +95,8 @@ class BoardViewModelTest {
             MutableStateFlow(settings),
             TransitRepository(http, limiter, cache, clock, apiKey = { settings.sf511Key }),
             BartRepository(http, cache, clock, apiKey = { settings.bartKey }),
-            limiter, WeatherRepository(http, cache, clock), clock, zone = { ZoneOffset.UTC },
+            limiter, WeatherRepository(http, cache, clock),
+            AlertsRepository(http, limiter, cache, clock, sf511Key = { settings.sf511Key }, bartKey = { settings.bartKey }), clock, zone = { ZoneOffset.UTC },
         )
     }
 
@@ -114,10 +118,10 @@ class BoardViewModelTest {
         val vm = vm(live, http)
         val job = launch { vm.runWhileResumed() }
         runCurrent()
-        assertEquals(1, http.requests.size)
+        assertEquals(1, http.requests.count { "StopMonitoring" in it.url })
         assertEquals("Market & 4th", vm.state.value!!.transit.single().title)
         advanceTimeBy(60_500)
-        assertEquals(2, http.requests.size)
+        assertEquals(2, http.requests.count { "StopMonitoring" in it.url })
         job.cancel()
     }
 
@@ -133,7 +137,7 @@ class BoardViewModelTest {
         val job = launch { vm.runWhileResumed() }
         advanceTimeBy(15_000)
         val weather = http.calls.first { it.source == "weather" }
-        val transit = http.calls.filter { it.source != "weather" }.take(4)
+        val transit = http.calls.filter { it.source != "weather" && !it.isAlert() }.take(4)
         assertEquals(4, transit.size)
         assertTrue("weather started at ${weather.startedAt}, transit finished at ${transit.maxOf { it.finishedAt }}",
             weather.startedAt >= transit.maxOf { it.finishedAt })
@@ -146,7 +150,19 @@ class BoardViewModelTest {
         val job = launch { vm.runWhileResumed() }
         advanceTimeBy(1_000)
         // All three stops and BART have started within the 200 ms stagger, despite 3 s responses.
-        assertEquals(4, http.calls.count { it.source != "weather" })
+        assertEquals(4, http.calls.count { it.source != "weather" && !it.isAlert() })
+        job.cancel()
+    }
+
+    @Test fun `alerts are fetched only after transit has loaded`() = runTest {
+        val http = SlowFetcher(this, transitMs = 3_000)
+        val vm = vm(withWeather, http)
+        val job = launch { vm.runWhileResumed() }
+        advanceTimeBy(15_000)
+        val alertCalls = http.calls.filter { it.isAlert() }
+        val transitDone = http.calls.filter { it.source != "weather" && !it.isAlert() }.take(4).maxOf { it.finishedAt }
+        assertTrue("511 alerts and BART advisories requested", alertCalls.size >= 2)
+        assertTrue(alertCalls.all { it.startedAt >= transitDone })
         job.cancel()
     }
 
@@ -169,7 +185,8 @@ class BoardViewModelTest {
             settings,
             TransitRepository(http, limiter, cache, clock, apiKey = { settings.value.sf511Key }),
             BartRepository(http, cache, clock, apiKey = { settings.value.bartKey }),
-            limiter, WeatherRepository(http, cache, clock), clock, zone = { ZoneOffset.UTC },
+            limiter, WeatherRepository(http, cache, clock),
+            AlertsRepository(http, limiter, cache, clock, sf511Key = { settings.value.sf511Key }, bartKey = { settings.value.bartKey }), clock, zone = { ZoneOffset.UTC },
         )
         val job = launch { vm.runWhileResumed() }
         advanceTimeBy(5_000)

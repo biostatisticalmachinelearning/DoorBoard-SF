@@ -10,6 +10,7 @@ import doorboard.core.model.BartConfig
 import doorboard.core.model.StopConfig
 import doorboard.core.model.BoardState
 import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.repo.AlertsRepository
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.FetchStatus
 import doorboard.core.repo.Fetched
@@ -50,6 +51,7 @@ class BoardViewModel(
     private val bart: BartRepository,
     private val limiter: RateLimiter,
     private val weather: WeatherRepository,
+    private val alerts: AlertsRepository,
     private val clock: Clock,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
 ) : ViewModel() {
@@ -90,6 +92,38 @@ class BoardViewModel(
                 .map { if (it.demoMode) null else it.location?.let { loc -> loc to it.units } }
                 .distinctUntilChanged()
                 .collectLatest { target -> if (target != null) weatherLoop(target.first, target.second, transitReady) }
+        }
+        launch {
+            settings.filterNotNull()
+                .map { s -> if (s.demoMode || !s.transitAlerts) null else AlertTargets(s.stops.map { it.agency }.distinct(), s.bart != null, s.sf511Key) }
+                .distinctUntilChanged()
+                .collectLatest { target ->
+                    if (target == null) inputs.update { it.copy(transitAlerts = emptyMap(), bartAdvisories = null) }
+                    else alertsLoop(target, transitReady)
+                }
+        }
+    }
+
+    private data class AlertTargets(val agencies: List<String>, val bart: Boolean, val key: String)
+
+    /**
+     * Service alerts: checked every 5 minutes while the screen is on, fetched at most every
+     * 15 minutes per agency (repository cache), and only after transit has loaded.
+     */
+    private suspend fun alertsLoop(t: AlertTargets, transitReady: CompletableDeferred<Unit>) {
+        val cached = t.agencies.mapNotNull { a -> alerts.peekTransit(a)?.let { a to it } }.toMap()
+        inputs.update { it.copy(transitAlerts = cached, bartAdvisories = if (t.bart) alerts.peekBart() else null) }
+        withTimeoutOrNull(WEATHER_MAX_WAIT_MS) { transitReady.await() }
+        while (true) {
+            for (agency in t.agencies) {
+                val r = alerts.transitAlerts(agency)
+                if (r.data != null) inputs.update { it.copy(transitAlerts = it.transitAlerts + (agency to r)) }
+            }
+            if (t.bart) {
+                val r = alerts.bartAdvisories()
+                if (r.data != null) inputs.update { it.copy(bartAdvisories = r) }
+            }
+            delay(ALERTS_CHECK_MS)
         }
     }
 
@@ -184,6 +218,7 @@ class BoardViewModel(
         const val STAGGER_MS = 200L
         const val WEATHER_CHECK_MS = 5 * 60_000L
         const val WEATHER_MAX_WAIT_MS = 10_000L
+        const val ALERTS_CHECK_MS = 5 * 60_000L
         val RETRY_BACKOFF_MS = listOf(1_000L, 2_000L, 4_000L, 8_000L)
     }
 }
