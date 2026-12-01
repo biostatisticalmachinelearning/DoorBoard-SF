@@ -42,6 +42,8 @@ data class WeatherPanel(
     val sunrise: LocalDateTime?,
     val sunset: LocalDateTime?,
     val windyGustThreshold: Double,
+    /** Shown behind a blue ⓘ on the weather card, e.g. "Rain starting in ~20 min". */
+    val alerts: List<Banner> = emptyList(),
 )
 
 data class BikeShareCard(

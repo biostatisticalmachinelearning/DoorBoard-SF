@@ -39,6 +39,18 @@ object BoardAssembler {
     val STALE_AFTER: Duration = Duration.ofMinutes(3)
     private const val LOADING = "Loading…"
 
+    private val noKeyNotice = Banner(Severity.INFO, "Add your 511 key to see live times", "Long-press ⚙ at the top right for settings. Keys are free at 511.org/open-data/token.")
+    private val rejectedKeyNotice = Banner(Severity.INFO, "511 rejected the API key", "Check it in settings (long-press ⚙ at the top right).")
+
+    /** A notice about this card's data (key or 511 limit), shown first behind its ⓘ. */
+    private fun statusNotice(f: Fetched<*>?, quotaNotice: Banner?): Banner? = when {
+        f == null -> null
+        f.status == FetchStatus.NO_KEY -> noKeyNotice
+        f.httpCode == 401 || f.httpCode == 403 -> rejectedKeyNotice
+        f.status == FetchStatus.QUOTA_LIMITED -> quotaNotice
+        else -> null
+    }
+
     /** Why a card has nothing to show yet. */
     private fun noDataNotice(f: Fetched<*>?): String = when (f?.status) {
         null -> LOADING
@@ -64,8 +76,7 @@ object BoardAssembler {
             val card = StopCardBuilder.build(config, f?.data.orEmpty(), f?.fetchedAt, now, isStale = stale(f))
             val withNotice = if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
             val advisories = if (settings.transitAlerts) AlertMatcher.forStop(inputs.transitAlerts[config.agency]?.data.orEmpty(), config, now) else emptyList()
-            val limited = f?.status == FetchStatus.QUOTA_LIMITED
-            withNotice.copy(alerts = listOfNotNull(quotaNotice.takeIf { limited }) + advisories)
+            withNotice.copy(alerts = listOfNotNull(statusNotice(f, quotaNotice)) + advisories)
         }
         val bartCard: TransitCard? = settings.bart?.let { config ->
             val f = inputs.bart
@@ -80,16 +91,6 @@ object BoardAssembler {
         // Only use a forecast for the configured location and units.
         val forecast = inputs.weather?.data?.takeIf { settings.location != null && it.units == settings.units }
         val banners = buildList {
-            when {
-                results.any { it.status == FetchStatus.NO_KEY } ->
-                    add(Banner(Severity.WARNING, "Add your 511 key to see bus times", "Long-press ⚙ in the corner for settings"))
-                results.any { it.httpCode == 401 || it.httpCode == 403 } ->
-                    add(Banner(Severity.WARNING, "511 rejected the API key", "Check it in settings (long-press ⚙)"))
-            }
-            forecast?.let { f ->
-                val local = now.atZone(runCatching { ZoneId.of(f.timezone) }.getOrDefault(zone)).toLocalDateTime()
-                WeatherSummary.nowcast(f.quarterHours, local, f.units)?.let { add(Banner(Severity.ADVISORY, it)) }
-            }
             if (settings.location == null) add(Banner(Severity.INFO, "Set a weather location to see the forecast", "Long-press ⚙ in the corner for settings"))
             settings.pinnedNote.trim().takeIf { it.isNotEmpty() }?.let { add(Banner(Severity.INFO, it)) }
         }
@@ -101,7 +102,11 @@ object BoardAssembler {
             isDemo = false,
             banners = banners,
             transit = transit,
-            weather = forecast?.let { WeatherPanelBuilder.build(it, settings, now) },
+            weather = forecast?.let { f ->
+                val local = now.atZone(runCatching { ZoneId.of(f.timezone) }.getOrDefault(zone)).toLocalDateTime()
+                val nowcast = WeatherSummary.nowcast(f.quarterHours, local, f.units)
+                WeatherPanelBuilder.build(f, settings, now)?.copy(alerts = listOfNotNull(nowcast?.let { Banner(Severity.INFO, it) }))
+            },
             footer = FooterInfo(
                 updatedAt = loaded.minOrNull(),
                 isStale = transit.any { it.isStale },

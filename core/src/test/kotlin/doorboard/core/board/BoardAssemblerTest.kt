@@ -59,15 +59,18 @@ class BoardAssemblerTest {
         assertEquals(old, b.footer.updatedAt)
     }
 
-    @Test fun `missing key shows a red banner`() {
+    @Test fun `missing key is a notice behind each 511 card's icon, not a banner`() {
         val b = BoardAssembler.assemble(located, BoardInputs(mapOf("a" to Fetched(null, null, FetchStatus.NO_KEY)), null, 0), now, zone)
-        assertEquals(Severity.WARNING, b.banners.single().severity)
-        assertTrue(b.banners.single().title.contains("511 key"))
+        assertTrue(b.banners.isEmpty())
+        val notice = b.transit.first { it.id == "a" }.alerts.single()
+        assertEquals(Severity.INFO, notice.severity)
+        assertTrue(notice.title.contains("511 key"))
     }
 
-    @Test fun `rejected key shows a red banner`() {
+    @Test fun `rejected key is a notice behind the card's icon`() {
         val b = BoardAssembler.assemble(located, BoardInputs(mapOf("a" to Fetched(null, null, FetchStatus.FAILED, httpCode = 401)), null, 0), now, zone)
-        assertTrue(b.banners.single().title.contains("rejected"))
+        assertTrue(b.banners.isEmpty())
+        assertTrue(b.transit.first { it.id == "a" }.alerts.single().title.contains("rejected"))
     }
 
     @Test fun `quota limited puts a notice behind the card's icon, not a banner`() {
@@ -97,11 +100,11 @@ class BoardAssemblerTest {
     private val forecast = doorboard.core.weather.OpenMeteoParser.parse(Fixtures.read("openmeteo/forecast.json"), doorboard.core.model.UnitSystem.IMPERIAL)
     private val located = settings.copy(location = doorboard.core.settings.WeatherLocation(37.79, -122.40, "Downtown"))
 
-    @Test fun `weather panel and nowcast banner appear with a forecast`() {
+    @Test fun `the rain nowcast goes behind the weather card's icon, not a banner`() {
         val b = BoardAssembler.assemble(located, BoardInputs(emptyMap(), null, 0, weather = Fetched(forecast, now, FetchStatus.FRESH)), now, zone)
-        assertTrue(b.weather != null)
+        assertTrue(b.banners.isEmpty())
         // The fixture has rain in the current quarter-hour and none after.
-        assertEquals("Rain stopping in ~5 min", b.banners.single { it.severity == Severity.ADVISORY }.title)
+        assertEquals("Rain stopping in ~5 min", b.weather!!.alerts.single().title)
     }
 
     @Test fun `no location asks for one`() {
