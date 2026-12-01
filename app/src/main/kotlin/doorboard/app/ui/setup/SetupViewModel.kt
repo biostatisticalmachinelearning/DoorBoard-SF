@@ -89,10 +89,8 @@ class SetupViewModel(
 
     /** Stores the chosen place rounded to ~1 km; the exact point is never saved. */
     fun chooseLocation(result: GeocodeResult) = update {
-        it.copy(location = WeatherLocation(LocationInput.round2(result.latitude), LocationInput.round2(result.longitude), shortLabel(result.label)))
+        it.copy(location = WeatherLocation(LocationInput.round2(result.latitude), LocationInput.round2(result.longitude), LocationInput.storedLabel(result.label)))
     }
-
-    private fun shortLabel(label: String): String = label.split(',').take(2).joinToString(",").trim().ifBlank { "Weather location" }
 
     suspend fun testConnections(): List<String> {
         val s = store.current()

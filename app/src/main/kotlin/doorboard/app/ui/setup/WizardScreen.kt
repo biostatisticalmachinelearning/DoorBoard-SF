@@ -1,6 +1,15 @@
 package doorboard.app.ui.setup
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,6 +55,16 @@ fun WizardScreen(vm: SetupViewModel) {
     var stepIndex by rememberSaveable { mutableIntStateOf(0) }
     val step = Step.entries[stepIndex]
     BackHandler(enabled = stepIndex > 0) { stepIndex-- }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var importMessage by remember { mutableStateOf<String?>(null) }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val text = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { String(it.readBytes()) } }.orEmpty()
+            // On success the settings are complete and the board replaces this screen.
+            importMessage = vm.import(text).takeUnless { it == "Settings imported." }
+        }
+    }
 
     Column(
         Modifier
@@ -71,6 +90,12 @@ fun WizardScreen(vm: SetupViewModel) {
                         Text("Try demo mode first")
                     }
                     Hint("Demo mode shows made-up data. Turn it off later in settings (long-press ⚙ on the board).")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Import settings from a file")
+                    }
+                    Hint("Restores stops, station and location exported from DoorBoard (Settings → Export settings).")
+                    importMessage?.let { Text(it, color = BoardColors.Stale, fontSize = 14.sp) }
                 }
                 Step.KEY -> {
                     Hint("Bus and train times for every Bay Area agency come from 511.org. You need a free personal key; BART works without one.")
