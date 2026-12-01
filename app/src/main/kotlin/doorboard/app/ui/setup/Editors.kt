@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,6 +50,14 @@ import doorboard.core.model.BartConfig
 import doorboard.core.model.StopConfig
 import kotlinx.coroutines.launch
 import java.util.UUID
+
+/** Closes the on-screen keyboard and drops focus, so results below a text field are visible. */
+@Composable
+fun rememberHideKeyboard(): () -> Unit {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    return remember(keyboard, focus) { { keyboard?.hide(); focus.clearFocus() } }
+}
 
 @Composable
 fun SectionTitle(text: String) {
@@ -79,6 +89,7 @@ fun KeyEditor(vm: SetupViewModel, currentKey: String) {
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val hideKeyboard = rememberHideKeyboard()
     Column {
         OutlinedTextField(
             value = key,
@@ -91,9 +102,11 @@ fun KeyEditor(vm: SetupViewModel, currentKey: String) {
         )
         Hint("Free from 511.org/open-data/token — it arrives by email. It's stored only on this phone.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { vm.update { it.copy(sf511Key = key) } }, enabled = key != currentKey) { Text("Save") }
+            Button(onClick = { hideKeyboard(); vm.update { it.copy(sf511Key = key) } }, enabled = key != currentKey) { Text("Save") }
             OutlinedButton(
                 onClick = {
+                    // Close the keyboard so the result ("Key works ✓") isn't hidden behind it.
+                    hideKeyboard()
                     busy = true
                     scope.launch {
                         vm.update { it.copy(sf511Key = key) }
@@ -169,6 +182,7 @@ private fun StopDialog(vm: SetupViewModel, initial: StopConfig?, onDismiss: () -
     var busy by remember { mutableStateOf(false) }
     var pickAgency by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val hideKeyboard = rememberHideKeyboard()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -188,6 +202,7 @@ private fun StopDialog(vm: SetupViewModel, initial: StopConfig?, onDismiss: () -
                         )
                         Spacer(Modifier.width(8.dp))
                         Button(enabled = !busy && code.isNotBlank(), onClick = {
+                            hideKeyboard()
                             busy = true; error = null
                             scope.launch {
                                 vm.lookupStop(agency, code)
@@ -327,6 +342,7 @@ fun LocationEditor(vm: SetupViewModel, current: doorboard.core.settings.WeatherL
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val hideKeyboard = rememberHideKeyboard()
     Column {
         current?.let {
             Text("Now: ${it.label} (${"%.2f".format(it.latitude)}, ${"%.2f".format(it.longitude)})", color = BoardColors.TextPrimary, fontSize = 16.sp)
@@ -339,6 +355,7 @@ fun LocationEditor(vm: SetupViewModel, current: doorboard.core.settings.WeatherL
             )
             Spacer(Modifier.width(8.dp))
             Button(enabled = !busy && text.isNotBlank(), onClick = {
+                hideKeyboard()
                 busy = true; error = null; results = emptyList()
                 scope.launch {
                     vm.geocode(text).onSuccess { r ->
