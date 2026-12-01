@@ -1,0 +1,249 @@
+# DoorBoard specification
+
+DoorBoard turns a spare Android phone into a by-the-door board. When you press the power button it shows, at a glance:
+
+1. The next buses, trains or ferries at the stops you chose, from any Bay Area agency that 511.org covers, with each time marked as **live** (from a tracked vehicle) or **scheduled**.
+2. The next BART trains at your station.
+3. Today's hourly weather: an icon, the temperature, wind and chance of rain for each hour, plus a "Rain starting in ~20 min" nowcast.
+4. A banner only when something matters: transit service alerts for your lines, National Weather Service alerts, bad air quality, high UV, the last bus or train of the night, street sweeping.
+
+It works **only while the screen is on**. With the screen off nothing runs, so a phone lasts days on battery.
+
+> **Privacy rule for this repository.** The code ships with *no* stops, station or location. Each person configures their own on the phone after installing. Never commit real personal stop IDs, home coordinates, API keys or exported settings. Test fixtures use public downtown stops (e.g. Market St, Embarcadero BART), never a contributor's own.
+
+---
+
+## Design principle: quiet by default
+
+The board gets about three seconds of attention. Transit and the hourly weather strip are always shown. Everything else appears **only when it is relevant**, the way a dashboard warning light does: no air quality number on a clear day, no sweeping line except the evening before.
+
+## Reference device
+
+Developed against a Samsung Galaxy A20e (Android 11 / API 30, 720 × 1560, 5.8", 3 GB RAM, 2.4 GHz Wi-Fi, no Google account or Play Services). Any phone running Android 8.0+ (API 26) should work.
+
+- `minSdk` 26, `compileSdk`/`targetSdk` 35. Must run on API 30.
+- No Google Play Services, Firebase or Google sign-in.
+
+## Tech stack
+
+- Kotlin, Jetpack Compose (Material 3), a single Activity.
+- OkHttp for networking, kotlinx.serialization for JSON (`ignoreUnknownKeys = true`).
+- Kotlin coroutines, `lifecycle-runtime-compose`, `lifecycle-viewmodel-compose`.
+- DataStore (Preferences) for settings and the data cache.
+- Testing: JUnit 4, `kotlinx-coroutines-test`, OkHttp `MockWebServer`.
+- **Not allowed:** background services, foreground services, WorkManager, alarms, wake locks, `FLAG_KEEP_SCREEN_ON`, analytics or crash-reporting SDKs, location permissions.
+- Ask before adding any other dependency.
+
+### Module layout
+
+| Module | Kind | Contains |
+| --- | --- | --- |
+| `:core` | Pure Kotlin/JVM | Domain models, API parsers, rate limiter, weather summary and chip rules, last-service logic, reminder rules, coordinate parsing. No Android imports, so it is fast to unit-test. |
+| `:app` | Android application | Compose UI, ViewModels, DataStore, OkHttp sources, lifecycle refresh loops, settings and setup wizard, demo data. |
+
+## Core behaviour: fetch only on demand
+
+The phone sits with DoorBoard on screen, no screen lock, system screen timeout of about a minute. The power button returns straight to the resumed Activity.
+
+- **On resume:** show cached data and its age within one frame, then refresh every source, staggered by about 200 ms.
+- **While resumed:** refresh transit every 60 s, weather every 30 min, alerts every 15 min, air quality every 60 min, schedules once per service day. Loops run under `repeatOnLifecycle(Lifecycle.State.RESUMED)`.
+- **On pause/stop:** all loops are cancelled. Nothing runs.
+- **Countdown:** every 15 s, recompute minutes from stored arrival times with no network request.
+- **Wi-Fi reconnecting after wake:** retry failures after 1, 2, 4 and 8 s, giving up after about 20 s. Keep cached data and mark it stale.
+- All network calls log under the logcat tag `DoorBoard.Net` with the source name and time only, never the URL query string, so we can confirm nothing is fetched while the screen is off. Never log settings, keys, stop IDs or coordinates.
+
+### 511 rate limit (hard requirement)
+
+511 allows **60 requests per rolling hour per key, across all 511 endpoints.**
+
+- Keep a log of 511 request times in DataStore. Before every 511 request, drop entries older than 60 minutes.
+- Budget by priority. Stop predictions may use the log up to 55 entries. Alerts and schedules may only use it up to 45, so they never starve arrivals. Over budget: skip, keep the cache, show "Next bus update in X min".
+- Never request the same stop more often than every 30 s, however often the phone is woken.
+- Footer shows "511: 12/60 this hour".
+- BART, Open-Meteo, NWS, Census and GBFS requests don't count.
+- Unit-test the limiter with a fake clock, including 30 wakes within one hour.
+
+## Data sources
+
+All URLs are expectations. **Write parsers against real responses:** before writing each parser, fetch one live sample, save it as a test fixture with any key replaced by `REDACTED`. 511 tests read the key from the environment variable `SF511_API_KEY` and are skipped if it isn't set.
+
+### 1. 511 Stop Monitoring (any agency)
+
+```
+GET https://api.511.org/transit/StopMonitoring?api_key={KEY}&agency={AGENCY}&stopcode={STOP}&format=json
+```
+
+- Try `https` first; if it fails, allow cleartext for `api.511.org` only, through a network security config.
+- **The body starts with a UTF-8 byte-order mark.** Strip it before parsing.
+- Path: `ServiceDelivery.StopMonitoringDelivery.MonitoredStopVisit[]` → `MonitoredVehicleJourney` with `LineRef`, `DirectionRef`, `PublishedLineName`, `DestinationName`, `Monitored`, `VehicleLocation`, `MonitoredCall.ExpectedArrivalTime` / `AimedArrivalTime`. `StopMonitoringDelivery` may be an object or an array.
+- **Live vs scheduled:** an arrival is *live* when `Monitored` is true and `ExpectedArrivalTime` is present; otherwise it is *scheduled* (use `AimedArrivalTime`). Confirm the exact signal against live samples.
+- Minutes = floor((arrival − now) / 60 s). "Now" for 0; drop arrivals more than a minute in the past. Keep up to 3 per line per stop, filtered to the lines chosen for that stop.
+
+### 2. 511 stop timetable (last bus / lines at a stop)
+
+```
+GET https://api.511.org/transit/stoptimetable?api_key={KEY}&operatorref={AGENCY}&monitoringref={STOP}&format=json
+```
+
+- Fetched once per service day per stop (service day runs until ~3 am) and cached.
+- Gives the last scheduled departure per line, and the list of lines serving the stop (used by the setup wizard).
+
+### 3. 511 service alerts
+
+```
+GET https://api.511.org/transit/servicealerts?api_key={KEY}&agency={AGENCY}&format=json
+```
+
+- One request per configured agency, at most every 15 minutes while awake.
+- Keep alerts whose informed entities match a configured stop, or a configured line at that agency, and that are active now.
+- Confirm the JSON shape against a live sample. If only protobuf is offered, ask before adding a protobuf dependency.
+
+### 4. 511 operators (setup only)
+
+`GET https://api.511.org/transit/operators?api_key={KEY}&format=json`, which supplies the agency picker in setup. Cached for 30 days.
+
+### 5. BART legacy API (no 511 quota)
+
+- Departures: `https://api.bart.gov/api/etd.aspx?cmd=etd&orig={STN}&key={BART_KEY}&json=y`. Path `root.station[0].etd[]`, with `destination`, `abbreviation`, `estimate[]` having `minutes` (number-as-string or `"Leaving"`), `direction`, `platform`, `length`, `hexcolor`. Group by direction then destination, up to 3 times each, colour dot from `hexcolor`. All BART estimates are live.
+- Stations: `cmd=stns` (setup picker, cached 30 days).
+- Advisories: `https://api.bart.gov/api/bsa.aspx?cmd=bsa&key={KEY}&json=y`. These are system-wide, every 15 min. Ignore "No delays reported".
+- Schedule: `sched.aspx?cmd=stnsched&orig={STN}` once per service day, used for last train per destination and first train when closed.
+- Public key `MW9S-E7SL-26DU-VV8V` is the default in settings (it is public; it may appear in code).
+- Terms: credit BART; no BART logo or system map.
+
+### 6. Weather (Open-Meteo, no key)
+
+```
+GET https://api.open-meteo.com/v1/forecast?latitude={LAT}&longitude={LON}
+    &current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m,is_day
+    &hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,is_day
+    &minutely_15=precipitation
+    &daily=sunrise,sunset,temperature_2m_max,temperature_2m_min,uv_index_max
+    &temperature_unit={fahrenheit|celsius}&wind_speed_unit={mph|kmh}&precipitation_unit={inch|mm}
+    &timezone=auto&forecast_days=2&forecast_minutely_15=8
+```
+
+- Cached 30 min. Terms: free for non-commercial use under CC BY 4.0. Footer credit "Weather: Open-Meteo.com".
+
+### 7. Air quality (Open-Meteo, no key)
+
+`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=..&longitude=..&current=us_aqi,uv_index&timezone=auto`, every 60 min while awake.
+
+### 8. NWS alerts (US only, no key)
+
+`https://api.weather.gov/alerts/active?point={LAT},{LON}`, every 15 min while awake. Send a `User-Agent` of `DoorBoard (+https://github.com/<owner>/doorboard)`; never an email address. Outside the US, or on HTTP 404, the source turns itself off silently.
+
+### 9. Bike share (GBFS, optional, off by default)
+
+Configurable discovery URL, default Bay Wheels `https://gbfs.baywheels.com/gbfs/2.3/gbfs.json`. Read the `station_status` and `station_information` URLs from it; don't hard-code them. Show classic bikes, e-bikes and open docks at one chosen station. Refresh every 2 min while awake.
+
+### 10. Geocoding (setup only)
+
+The weather location can be entered as:
+
+- **Street address:** US Census Geocoder `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=..&benchmark=Public_AR_Current&format=json`. US addresses only. The UI says the address is sent to census.gov once, and the address itself is never stored.
+- **Place or ZIP code:** Open-Meteo `https://geocoding-api.open-meteo.com/v1/search?name=..&count=5`, which works worldwide.
+- **Coordinates:** typed as `37.7, -122.4` or pasted as a map link containing `@lat,lon` or `?q=lat,lon`.
+
+Whatever the input, store latitude/longitude **rounded to 2 decimals (~1 km)**, and show the rounded value.
+
+## Screen layout
+
+Portrait, dark theme, large type readable from 1.5 m. Arrival minutes ≥ 28 sp, labels ≥ 16 sp. Immersive mode (bars hidden).
+
+1. **Header:** the current time (~48 sp) and date on the left; battery % on the right (red below 20%, bolt while charging) and a Wi-Fi icon.
+2. **Banners** (only when present, stacked, newest/most severe first, at most 3 then "+N more"):
+   - Red: transit service alert for a configured line/stop (route badge + one-line header text) or an NWS warning.
+   - Amber: NWS advisory/watch, BART advisory, AQI above the threshold (default 100), "Rain starting in ~20 min".
+   - Neutral: street sweeping / trash reminder, pinned note.
+3. **Transit** (about 55% of the height), as cards in the configured order:
+   - Each stop card: label and direction; one row per line with a route badge, destination and up to three times: `3 · 11 · 19 min`.
+   - **Live vs scheduled must be obvious at a glance:** live times are bold, full white, with a small "live" signal icon; scheduled times are regular weight, dimmer, prefixed with a clock glyph. The footer shows a one-line legend.
+   - Times sooner than the stop's walk time are greyed (40% opacity). The first catchable arrival gets a chip: "Leave in 4 min", or "Leave now" at 1 min or less.
+   - **Last service:** when an arrival is the line's last scheduled trip of the service day it gets a "LAST" tag. When service has ended for the night, the row says "Service ended · resumes 5:12a", not an empty card. If the timetable can't be fetched, fall back to "No buses predicted".
+   - **BART card:** North and South columns, one row per destination with its colour dot; last-train tags and "BART closed · opens 5:00a" use the same rules.
+   - **Bike share card** (if enabled): station name, 🚲 classic, ⚡ e-bikes, open docks.
+4. **Weather** (about 30%):
+   - Line 1: weather icon, current temperature, feels-like, condition text, today's high/low.
+   - Line 2: one-line summary of the next 12 hours: precipitation ("Rain likely 3–6p" / "Chance of rain 3–6p" / "No rain expected"), plus wind ("Wind 8–22 mph, gusts to 30 around 4p").
+   - **Rain jacket chip:** "Bring a rain jacket" when any hour in the next 12 h has precipitation probability ≥ the threshold (default 30%) or forecast precipitation ≥ 0.01 in. There are no umbrella or warm-jacket chips.
+   - **Hourly strip**, the next N hours (default 12, no scrolling). Each column shows the hour (`3p`), a vector icon (day/night aware), the temperature, wind speed (bold and accented when gusts ≥ 25 mph), and a vertical rain-chance bar with the % under it.
+   - Small type: sunrise, sunset; UV chip when today's max UV ≥ threshold (default 6) and it's before sunset.
+5. **Footer:** "Updated 18:42" (red when transit data is > 3 min old), "511: n/60 this hour", legend "● live ◷ scheduled", data credits "511.org · BART · Open-Meteo.com · NWS", a settings icon. **Long-press** opens settings.
+
+WMO weather codes map to icon groups: clear, mostly clear, partly cloudy, cloudy, fog, drizzle, rain, heavy rain, showers, thunderstorm, snow, each with a night variant where relevant.
+
+## First run and settings
+
+### Setup wizard (first launch, or when no stops are configured)
+
+1. **Welcome:** "Set up" or "Try demo mode".
+2. **511 key:** password field with show/hide, link text to `511.org/open-data/token`, and a **Test** button (counts toward the limit).
+3. **Stops:** pick an agency (from 511 operators) → enter the stop number printed at the stop → the app looks up the lines serving it (stop timetable, falling back to a live StopMonitoring call) and you tick the ones you want → label, direction, walk minutes. Add as many as you like.
+4. **BART:** station dropdown (from `cmd=stns`) or "None", with walk minutes.
+5. **Weather location:** address, place/ZIP or coordinates (see Geocoding). Shows the rounded result before saving.
+6. **Done:** brief note on making DoorBoard the home screen (press Home → DoorBoard → Always).
+
+### Settings screen
+
+Everything in the wizard, editable, plus:
+
+| Setting | Default |
+| --- | --- |
+| BART key | `MW9S-E7SL-26DU-VV8V` |
+| Units | °F, mph, inches (or °C, km/h, mm) |
+| Hours in weather strip | 12 |
+| Rain jacket threshold | 30% |
+| Windy threshold (gusts) | 25 mph |
+| AQI banner threshold | 100 |
+| UV chip threshold | 6 |
+| Weather alerts (NWS) | on |
+| Transit alerts | on |
+| Pinned note | empty (hidden) |
+| Reminders (sweeping, trash…) | none |
+| Bike share | off |
+| Demo mode | off |
+
+- Stops can be added, edited, reordered and removed. Walk 0 = never grey out.
+- **Reminders:** each has a label, weekdays, which weeks of the month (every / 1st–5th), a time window, and a lead time (default "from 6 pm the evening before"). Shown only during the lead time and window.
+- **Test connections:** one request per enabled source, showing success or the HTTP status.
+- **Export / import settings** as a JSON file through the system file picker (no storage permission). The 511 key is excluded unless you tick "include API key".
+- Settings are stored in app-private DataStore and never logged.
+
+### Demo mode
+
+Realistic fake data for every card and banner, clearly labelled "DEMO" in the header. Used to try the app without a key and for README screenshots.
+
+## Manifest and Android details
+
+- Permissions: `INTERNET`, `ACCESS_NETWORK_STATE` only. Battery from the sticky `ACTION_BATTERY_CHANGED` intent.
+- Main Activity has an extra `MAIN`/`HOME`/`DEFAULT` intent filter so it can be chosen as the launcher.
+- Portrait only. No exported components other than the launcher Activity.
+- `allowBackup="false"`, so the 511 key isn't copied into device backups.
+
+## Engineering practices
+
+- **Test-driven:** for `:core` logic, write the failing test first, then the code. Parsers are tested against saved real fixtures.
+- **Git:** small, focused commits using Conventional Commits (`feat:`, `fix:`, `test:`, `chore:`, `docs:`). One branch per phase, merged to `main` when its tests pass.
+- **Secrets:** never in source, tests, fixtures, logs or history. `git grep` for any real key must return nothing.
+- **Architecture:** unidirectional data flow. Sources → repositories (cache + limiter) → ViewModel `StateFlow<BoardState>` → stateless composables. Every board section is its own card composable, so new sources are added as new cards.
+
+## Phases
+
+1. **Skeleton:** project, both modules, the board layout with demo data, theme, immersive mode, home-launcher filter.
+2. **Data layer:** live samples → fixtures; parsers with tests (BOM, object vs array, missing `ExpectedArrivalTime`, live vs scheduled, BART `"Leaving"`); rate limiter with tests; repositories with caching.
+3. **Settings and setup wizard:** DataStore settings, wizard, agency/station pickers, line lookup, geocoding and coordinate parsing (tests), export/import.
+4. **Live transit:** lifecycle refresh loops, backoff, countdown, stale markers, footer counter, live/scheduled styling, last-service logic (tests).
+5. **Weather:** parser, summary/wind/rain-jacket rules (tests: no rain, one block, two blocks, rain in current hour, windy), hourly strip, icons, nowcast.
+6. **Alerts:** 511 and BART alerts, NWS, AQI/UV, banner stack, with filtering tests.
+7. **Optional cards:** pinned note, reminders (rule tests), bike share.
+8. **Polish and release:** leave-in chips, greying, error states, battery, acceptance checks on a phone, README, screenshots from demo mode, GitHub Actions build and release APK.
+
+## Acceptance checks
+
+- After a wake, cached data appears in under 1 s and fresh data within about 5 s on Wi-Fi.
+- With the screen off for 10 minutes, logcat shows no `DoorBoard.Net` lines.
+- 30 wakes in one hour never send more than 55 requests to 511.
+- All unit tests pass.
+- A fresh install shows the setup wizard, with no stops, station or location pre-filled.
+- Every number on the board is readable from 1.5 m.

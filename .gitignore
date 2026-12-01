@@ -1,0 +1,37 @@
+# --- Personal files: never commit -------------------------------------------
+# Personal plans, real stop IDs, exported settings, notes with your location.
+private/
+*.doorboard.json
+doorboard-settings*.json
+
+# --- Secrets ----------------------------------------------------------------
+local.properties
+.env
+.env.*
+*.keystore
+*.jks
+keystore.properties
+signing.properties
+
+# --- Gradle / Kotlin --------------------------------------------------------
+.gradle/
+build/
+.kotlin/
+captures/
+*.hprof
+
+# --- Android Studio / IntelliJ ---------------------------------------------
+.idea/
+*.iml
+.externalNativeBuild/
+.cxx/
+
+# --- Build outputs ----------------------------------------------------------
+*.apk
+*.aab
+*.ap_
+output-metadata.json
+
+# --- OS cruft ---------------------------------------------------------------
+.DS_Store
+Thumbs.db
