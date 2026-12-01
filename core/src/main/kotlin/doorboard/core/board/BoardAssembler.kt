@@ -1,6 +1,9 @@
 package doorboard.core.board
 
+import doorboard.core.alerts.AirQuality
 import doorboard.core.alerts.AlertMatcher
+import doorboard.core.alerts.NwsAlert
+import doorboard.core.alerts.NwsAlerts
 import doorboard.core.alerts.BartAdvisories
 import doorboard.core.alerts.BartAdvisory
 import doorboard.core.alerts.TransitAlert
@@ -36,6 +39,8 @@ data class BoardInputs(
     val bartAdvisories: Fetched<List<BartAdvisory>>? = null,
     /** What the board has learned about each line's last and first trips. */
     val serviceHours: ServiceHours = ServiceHours(),
+    val nwsAlerts: Fetched<List<NwsAlert>>? = null,
+    val airQuality: Fetched<AirQuality>? = null,
 )
 
 /** Pure: settings + latest fetch results + time → what the board shows. */
@@ -96,9 +101,13 @@ object BoardAssembler {
         val transit = stopCards + listOfNotNull(bartCard)
 
         val results = inputs.stops.values.toList()
+        val nwsSplit = NwsAlerts.split(inputs.nwsAlerts?.data.orEmpty(), now)
         // Only use a forecast for the configured location and units.
         val forecast = inputs.weather?.data?.takeIf { settings.location != null && it.units == settings.units }
         val banners = buildList {
+            // NWS Severe/Extreme alerts and bad air get real banners; the rest sit behind ⓘ icons.
+            if (settings.location != null && settings.weatherAlerts) addAll(nwsSplit.banners)
+            if (settings.location != null) inputs.airQuality?.data?.banner(settings.aqiThreshold)?.let { add(it) }
             if (settings.location == null) add(Banner(Severity.INFO, "Set a weather location to see the forecast", "Long-press ⚙ in the corner for settings"))
             settings.pinnedNote.trim().takeIf { it.isNotEmpty() }?.let { add(Banner(Severity.INFO, it)) }
         }
@@ -113,7 +122,8 @@ object BoardAssembler {
             weather = forecast?.let { f ->
                 val local = now.atZone(runCatching { ZoneId.of(f.timezone) }.getOrDefault(zone)).toLocalDateTime()
                 val nowcast = WeatherSummary.nowcast(f.quarterHours, local, f.units)
-                WeatherPanelBuilder.build(f, settings, now)?.copy(alerts = listOfNotNull(nowcast?.let { Banner(Severity.INFO, it) }))
+                val nwsItems = if (settings.weatherAlerts) nwsSplit.cardItems else emptyList()
+                WeatherPanelBuilder.build(f, settings, now)?.copy(alerts = nwsItems + listOfNotNull(nowcast?.let { Banner(Severity.INFO, it) }))
             },
             footer = FooterInfo(
                 updatedAt = loaded.minOrNull(),
