@@ -70,11 +70,23 @@ class BoardAssemblerTest {
         assertTrue(b.banners.single().title.contains("rejected"))
     }
 
-    @Test fun `quota limited says when the next update is`() {
+    @Test fun `quota limited puts a notice behind the card's icon, not a banner`() {
         val r = Fetched(preds, now.minusSeconds(120), FetchStatus.QUOTA_LIMITED, retryIn = Duration.ofMinutes(7))
+        val b = BoardAssembler.assemble(located, BoardInputs(mapOf("a" to r, "b" to r), Fetched(etd, now, FetchStatus.FRESH), 55), now, zone)
+        assertTrue(b.banners.none { it.title.contains("update") })
+        val notice = b.transit.first { it.id == "a" }.alerts.single()
+        assertEquals(Severity.INFO, notice.severity)
+        assertEquals("Next update in 7 min", notice.title)
+        // Same text on every limited card, so a merged corner card shows it once.
+        assertEquals(notice, b.transit.first { it.id == "b" }.alerts.single())
+        // BART has no 511 limit.
+        assertTrue(b.transit.first { it.id == "bart-EMBR" }.alerts.none { it.severity == Severity.INFO })
+    }
+
+    @Test fun `the quota notice comes before service advisories on a card`() {
+        val r = Fetched(preds, now.minusSeconds(120), FetchStatus.QUOTA_LIMITED, retryIn = Duration.ofMinutes(3))
         val b = BoardAssembler.assemble(located, BoardInputs(mapOf("a" to r), null, 55), now, zone)
-        assertEquals(Severity.INFO, b.banners.single().severity)
-        assertEquals("Next bus update in 7 min", b.banners.single().title)
+        assertEquals(Severity.INFO, b.transit.first { it.id == "a" }.alerts.first().severity)
     }
 
     @Test fun `pinned note appears as an info banner`() {

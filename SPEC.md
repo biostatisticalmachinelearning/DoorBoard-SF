@@ -57,7 +57,7 @@ The phone sits with DoorBoard on screen, no screen lock, system screen timeout o
 511 allows **60 requests per rolling hour per key, across all 511 endpoints.**
 
 - Keep a log of 511 request times in DataStore. Before every 511 request, drop entries older than 60 minutes.
-- Budget by priority. Stop predictions may use the log up to 55 entries. Alerts and schedules may only use it up to 45, so they never starve arrivals. Over budget: skip, keep the cache, show "Next bus update in X min".
+- Budget by priority. Stop predictions may use the log up to 55 entries. Alerts and schedules may only use it up to 45, so they never starve arrivals. Over budget: skip, keep the cache (still counting down), and put "Next update in X min" behind the red ⓘ on each affected 511 card (any agency); no banner, and no red outline for this alone.
 - Never request the same stop more often than every 30 s, however often the phone is woken.
 - Footer shows "511: 12/60 this hour".
 - BART, Open-Meteo, NWS, Census and GBFS requests don't count.

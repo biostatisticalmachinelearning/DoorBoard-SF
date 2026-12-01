@@ -53,12 +53,14 @@ fun TransitCardView(
     val allLines = card.groups.flatMap { it.lines }
     val chip = ArrivalMath.leaveChip(allLines, now, card.walkMinutes)
     val hasAlerts = card.alerts.isNotEmpty()
+    // Red outline and title only for real service advisories, not for an update pause (INFO).
+    val hasAdvisories = card.alerts.any { it.severity != doorboard.core.model.Severity.INFO }
     Column(
         modifier
             .fillMaxWidth()
             .background(BoardColors.Surface, RoundedCornerShape(12.dp))
             // A card with service advisories is outlined in red, with a red title, so it stands out.
-            .then(if (hasAlerts) Modifier.border(2.dp, BoardColors.AlertRed, RoundedCornerShape(12.dp)) else Modifier)
+            .then(if (hasAdvisories) Modifier.border(2.dp, BoardColors.AlertRed, RoundedCornerShape(12.dp)) else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -68,7 +70,7 @@ fun TransitCardView(
                     card.subtitle?.let { withStyle(SpanStyle(color = BoardColors.TextSecondary, fontWeight = FontWeight.Normal)) { append(" · $it") } }
                 },
                 style = BoardType.CardTitle,
-                color = if (hasAlerts) BoardColors.AlertRed else BoardColors.TextPrimary,
+                color = if (hasAdvisories) BoardColors.AlertRed else BoardColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(end = 6.dp),

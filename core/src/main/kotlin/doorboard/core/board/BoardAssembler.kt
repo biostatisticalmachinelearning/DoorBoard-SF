@@ -51,12 +51,21 @@ object BoardAssembler {
     fun assemble(settings: Settings, inputs: BoardInputs, now: Instant, zone: ZoneId): BoardState {
         fun stale(f: Fetched<*>?) = f?.fetchedAt?.let { Duration.between(it, now) > STALE_AFTER } ?: false
 
+        // 511's hourly limit: one notice text for every limited card (so merged cards show it once).
+        val quotaNotice = inputs.stops.values.filter { it.status == FetchStatus.QUOTA_LIMITED }.mapNotNull { it.retryIn }.maxOrNull()?.let { wait ->
+            Banner(
+                Severity.INFO,
+                "Next update in ${wait.toMinutes().coerceAtLeast(1)} min",
+                "511 allows 60 requests an hour, and they're used up. These are the last times received; they keep counting down until updates resume.",
+            )
+        }
         val stopCards = settings.stops.map { config ->
             val f = inputs.stops[config.id]
             val card = StopCardBuilder.build(config, f?.data.orEmpty(), f?.fetchedAt, now, isStale = stale(f))
             val withNotice = if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
-            val alerts = if (settings.transitAlerts) AlertMatcher.forStop(inputs.transitAlerts[config.agency]?.data.orEmpty(), config, now) else emptyList()
-            withNotice.copy(alerts = alerts)
+            val advisories = if (settings.transitAlerts) AlertMatcher.forStop(inputs.transitAlerts[config.agency]?.data.orEmpty(), config, now) else emptyList()
+            val limited = f?.status == FetchStatus.QUOTA_LIMITED
+            withNotice.copy(alerts = listOfNotNull(quotaNotice.takeIf { limited }) + advisories)
         }
         val bartCard: TransitCard? = settings.bart?.let { config ->
             val f = inputs.bart
@@ -76,9 +85,6 @@ object BoardAssembler {
                     add(Banner(Severity.WARNING, "Add your 511 key to see bus times", "Long-press ⚙ in the corner for settings"))
                 results.any { it.httpCode == 401 || it.httpCode == 403 } ->
                     add(Banner(Severity.WARNING, "511 rejected the API key", "Check it in settings (long-press ⚙)"))
-            }
-            results.filter { it.status == FetchStatus.QUOTA_LIMITED }.mapNotNull { it.retryIn }.maxOrNull()?.let { wait ->
-                add(Banner(Severity.INFO, "Next bus update in ${wait.toMinutes().coerceAtLeast(1)} min"))
             }
             forecast?.let { f ->
                 val local = now.atZone(runCatching { ZoneId.of(f.timezone) }.getOrDefault(zone)).toLocalDateTime()
