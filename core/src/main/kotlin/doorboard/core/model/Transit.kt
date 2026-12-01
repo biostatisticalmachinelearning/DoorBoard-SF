@@ -55,4 +55,6 @@ data class TransitCard(
     val isStale: Boolean = false,
     /** Service advisories for this card, most pertinent first; shown behind a red ⓘ. */
     val alerts: List<Banner> = emptyList(),
+    /** Draw this (BART) card in the compact, line-coloured style. */
+    val compactBart: Boolean = false,
 )

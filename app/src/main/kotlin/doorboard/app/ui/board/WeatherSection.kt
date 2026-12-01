@@ -53,8 +53,6 @@ fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Mo
                     color = BoardColors.TextSecondary,
                 )
             }
-            // UV sits up here so it never squeezes the sunrise/sunset line.
-            panel.uvAlert?.let { Pill("UV $it", BoardColors.Sun, Color.Black) }
             if (hasAlerts) AlertIcon(onClick = onAlertsClick, colors = alertColors)
         }
         // Line 2: summaries, with the rain jacket chip when it's needed.
@@ -63,7 +61,11 @@ fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Mo
                 Text(panel.precipSummary, style = BoardType.Small.copy(fontWeight = FontWeight.Medium), color = BoardColors.TextPrimary)
                 Text(panel.windSummary, style = BoardType.Small, color = BoardColors.TextSecondary)
             }
-            if (panel.showRainJacket) Pill("Bring a rain jacket", BoardColors.Rain, Color.Black)
+            // Chips stack on the right of the summaries, so they never squeeze the lines above or below.
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (panel.showRainJacket) Pill("Bring a rain jacket", BoardColors.Rain, Color.Black)
+                panel.uvAlert?.let { Pill("UV $it", BoardColors.Sun, Color.Black) }
+            }
         }
 
         // Hourly strip.

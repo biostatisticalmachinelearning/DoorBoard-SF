@@ -1,5 +1,10 @@
 package doorboard.app.ui.board
 
+import doorboard.core.transit.BartCompact
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,7 +87,9 @@ fun TransitCardView(
         card.notice?.let {
             Text(it, style = BoardType.Label, color = BoardColors.TextSecondary, modifier = Modifier.padding(top = 4.dp))
         }
-        if (card.groups.size <= 1) {
+        if (card.compactBart && card.groups.size > 1) {
+            CompactBartColumns(card, now)
+        } else if (card.groups.size <= 1) {
             card.groups.firstOrNull()?.lines?.forEach { line ->
                 LineRow(line, now, zone, use24h, card.walkMinutes, card.isStale)
             }
@@ -97,6 +104,71 @@ fun TransitCardView(
             }
         }
     }
+}
+
+/**
+ * Compact BART: per direction, one merged row of times coloured by line (striped when a colour
+ * serves two destinations), then a small legend. The live signal icon stays green.
+ */
+@Composable
+private fun CompactBartColumns(card: TransitCard, now: Instant) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 2.dp)) {
+        card.groups.forEach { group ->
+            val compact = BartCompact.layout(group, now)
+            Column(Modifier.weight(1f)) {
+                group.title?.let { Text(it, style = BoardType.Small, color = BoardColors.TextMuted) }
+                compact.departures.chunked(3).forEach { row ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        row.forEachIndexed { i, d ->
+                            if (i > 0) Spacer(Modifier.width(10.dp))
+                            val catchable = ArrivalMath.isCatchable(Arrival(d.time, d.source), now, card.walkMinutes)
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alpha(if (catchable) 1f else 0.4f)) {
+                                Text(
+                                    ArrivalMath.label(d.time, now),
+                                    style = BoardType.Minutes.copy(brush = lineBrush(d.colorHex, d.pattern)),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                LiveGlyph(Modifier.padding(start = 1.dp, bottom = 14.dp).size(9.dp))
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    compact.legend.forEach { entry ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(12.dp).background(lineBrush(entry.colorHex, entry.pattern), CircleShape))
+                            Text(
+                                entry.destination,
+                                style = BoardType.Small,
+                                color = BoardColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The fill for a line's times and legend dot: the line colour, or for extra destinations sharing
+ * that colour, stripes of the colour and a darker shade (diagonal, then horizontal, then vertical).
+ */
+private fun lineBrush(hex: String?, pattern: Int): Brush {
+    val base = hex?.let { parseHex(it) } ?: BoardColors.TextMuted
+    if (pattern == 0) return SolidColor(base)
+    val dark = Color(base.red * 0.45f, base.green * 0.45f, base.blue * 0.45f, 1f)
+    val stripe = 7f
+    val end = when (pattern % 3) {
+        1 -> Offset(stripe, stripe)
+        2 -> Offset(0f, stripe)
+        else -> Offset(stripe, 0f)
+    }
+    return Brush.linearGradient(0f to base, 0.5f to base, 0.5f to dark, 1f to dark, start = Offset.Zero, end = end, tileMode = TileMode.Repeated)
 }
 
 /** One line on a single-column card: badge · destination · times. */

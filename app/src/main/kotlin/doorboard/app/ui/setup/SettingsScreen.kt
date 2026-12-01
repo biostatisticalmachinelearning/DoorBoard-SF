@@ -115,6 +115,7 @@ fun SettingsScreen(vm: SetupViewModel, onClose: () -> Unit) {
                     }
                 }
             }
+            SwitchRow("Compact BART view (times coloured by line)", s.compactBart) { v -> vm.update { it.copy(compactBart = v) } }
             Stepper("Hours in weather strip", s.hoursShown, 6..24, { v -> vm.update { it.copy(hoursShown = v) } })
             Stepper("Rain jacket when rain ≥", s.rainJacketPercent, 5..90, { v -> vm.update { it.copy(rainJacketPercent = v) } }, step = 5, suffix = "%")
             Stepper("Windy when gusts ≥", s.windyGust.toInt(), 5..80, { v -> vm.update { it.copy(windyGust = v.toDouble()) } }, suffix = " ${s.units.speed}")

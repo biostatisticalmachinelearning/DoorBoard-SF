@@ -96,7 +96,7 @@ object BoardAssembler {
             val card = BartCardBuilder.build(config, f?.data, f?.fetchedAt, now, isStale = stale(f))
             val withNotice = if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
             val alerts = if (settings.transitAlerts) BartAdvisories.forCard(inputs.bartAdvisories?.data.orEmpty(), config) else emptyList()
-            withNotice.copy(alerts = alerts)
+            withNotice.copy(alerts = alerts, compactBart = settings.compactBart)
         }
         val transit = stopCards + listOfNotNull(bartCard)
 

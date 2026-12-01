@@ -37,6 +37,8 @@ data class Settings(
     val dayBrightness: Int = 90,
     val nightBrightness: Int = 60,
     val demoMode: Boolean = false,
+    /** BART card shows one merged, line-coloured row of times per direction plus a legend. */
+    val compactBart: Boolean = false,
     val setupComplete: Boolean = false,
 ) {
     val needsSetup: Boolean get() = !setupComplete && !demoMode

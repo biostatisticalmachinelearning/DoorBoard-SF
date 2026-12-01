@@ -113,6 +113,12 @@ class BoardAssemblerTest {
         assertNull(b.weather)
     }
 
+    @Test fun `the compact BART setting reaches the BART card only`() {
+        val b = BoardAssembler.assemble(located.copy(compactBart = true), BoardInputs(emptyMap(), Fetched(etd, now, FetchStatus.FRESH), 0), now, zone)
+        assertTrue(b.transit.single { it.id.startsWith("bart") }.compactBart)
+        assertTrue(b.transit.filterNot { it.id.startsWith("bart") }.none { it.compactBart })
+    }
+
     @Test fun `no BART configured means no BART card`() {
         val b = BoardAssembler.assemble(settings.copy(bart = null), BoardInputs(emptyMap(), null, 0), now, zone)
         assertTrue(b.transit.none { it.id.startsWith("bart") })
