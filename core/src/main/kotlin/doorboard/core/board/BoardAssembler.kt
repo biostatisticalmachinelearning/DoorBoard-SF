@@ -54,12 +54,16 @@ object BoardAssembler {
         val stopCards = settings.stops.map { config ->
             val f = inputs.stops[config.id]
             val card = StopCardBuilder.build(config, f?.data.orEmpty(), f?.fetchedAt, now, isStale = stale(f))
-            if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
+            val withNotice = if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
+            val alerts = if (settings.transitAlerts) AlertMatcher.forStop(inputs.transitAlerts[config.agency]?.data.orEmpty(), config, now) else emptyList()
+            withNotice.copy(alerts = alerts)
         }
         val bartCard: TransitCard? = settings.bart?.let { config ->
             val f = inputs.bart
             val card = BartCardBuilder.build(config, f?.data, f?.fetchedAt, now, isStale = stale(f))
-            if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
+            val withNotice = if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
+            val alerts = if (settings.transitAlerts) BartAdvisories.forCard(inputs.bartAdvisories?.data.orEmpty(), config) else emptyList()
+            withNotice.copy(alerts = alerts)
         }
         val transit = stopCards + listOfNotNull(bartCard)
 
@@ -75,10 +79,6 @@ object BoardAssembler {
             }
             results.filter { it.status == FetchStatus.QUOTA_LIMITED }.mapNotNull { it.retryIn }.maxOrNull()?.let { wait ->
                 add(Banner(Severity.INFO, "Next bus update in ${wait.toMinutes().coerceAtLeast(1)} min"))
-            }
-            if (settings.transitAlerts) {
-                addAll(AlertMatcher.banners(inputs.transitAlerts.values.flatMap { it.data.orEmpty() }, settings.stops, now))
-                if (settings.bart != null) inputs.bartAdvisories?.data?.let { addAll(BartAdvisories.banners(it, settings.bart)) }
             }
             forecast?.let { f ->
                 val local = now.atZone(runCatching { ZoneId.of(f.timezone) }.getOrDefault(zone)).toLocalDateTime()

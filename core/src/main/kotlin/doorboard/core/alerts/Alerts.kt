@@ -68,6 +68,21 @@ object TransitAlertsParser {
 
 /** Picks the alerts that matter for the configured stops and turns them into red banners. */
 object AlertMatcher {
+    /**
+     * Advisories for one stop's card: those naming the stop or one of its lines (red), then the
+     * agency-wide notices (amber) below them. Agency-wide notices alone never show the icon.
+     */
+    fun forStop(alerts: List<TransitAlert>, stop: StopConfig, now: Instant): List<Banner> {
+        val pertinent = banners(alerts, listOf(stop), now)
+        if (pertinent.isEmpty()) return emptyList()
+        val agencyWide = alerts.asSequence()
+            .filter { it.isActive(now) && it.entities.isNotEmpty() }
+            .filter { a -> a.entities.all { e -> e.route == null && e.stop == null && (e.agency == null || e.agency.equals(stop.agency, ignoreCase = true)) } }
+            .map { Banner(Severity.ADVISORY, it.header, it.description.takeIf { d -> d.isNotBlank() && d != it.header }) }
+            .toList()
+        return (pertinent + agencyWide).distinct()
+    }
+
     fun banners(alerts: List<TransitAlert>, stops: List<StopConfig>, now: Instant): List<Banner> =
         alerts.asSequence()
             .filter { it.isActive(now) }
@@ -120,6 +135,12 @@ object BartAdvisoryParser {
 }
 
 object BartAdvisories {
+    /** For the BART card's ⓘ: emergencies and your-station advisories first. */
+    fun forCard(advisories: List<BartAdvisory>, bart: BartConfig): List<Banner> = advisories.map { a ->
+        val serious = a.type.equals("EMERGENCY", ignoreCase = true) || a.station.equals(bart.station, ignoreCase = true)
+        Banner(if (serious) Severity.WARNING else Severity.ADVISORY, a.description)
+    }.sortedBy { it.severity.ordinal }
+
     /** Amber for system-wide delays; red for emergencies or advisories naming your station. */
     fun banners(advisories: List<BartAdvisory>, bart: BartConfig?): List<Banner> {
         if (bart == null) return emptyList()

@@ -49,4 +49,6 @@ data class TransitCard(
     val notice: String? = null,
     val fetchedAt: Instant? = null,
     val isStale: Boolean = false,
+    /** Service advisories for this card, most pertinent first; shown behind a red ⓘ. */
+    val alerts: List<Banner> = emptyList(),
 )
