@@ -68,6 +68,18 @@ class CardBuildersTest {
         assertNull(card.notice)
     }
 
+    @Test fun `trains of different lines to the same destination get separate rows`() {
+        // SFO/Millbrae at Embarcadero: one Red train, then two Yellow trains.
+        val south = BartCardBuilder.build(BartConfig("EMBR", "Embarcadero"), etd, now, now).groups[1].lines
+        val millbrae = south.filter { it.destination == "SFO/Millbrae" }
+        assertEquals(2, millbrae.size)
+        val red = millbrae.single { it.colorHex == "#ff0000" }
+        val yellow = millbrae.single { it.colorHex == "#ffff33" }
+        assertEquals(listOf(now.plusSeconds(11 * 60)), red.arrivals.map { it.time })
+        assertEquals(listOf(now.plusSeconds(24 * 60), now.plusSeconds(44 * 60)), yellow.arrivals.map { it.time })
+        assertTrue(red.lineId != yellow.lineId)
+    }
+
     @Test fun `BART with no trains says so`() {
         val empty = etd.copy(estimates = emptyList())
         assertEquals("No trains predicted", BartCardBuilder.build(BartConfig("EMBR", "Embarcadero"), empty, now, now).notice)

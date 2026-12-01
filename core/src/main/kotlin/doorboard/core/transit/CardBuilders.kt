@@ -63,12 +63,14 @@ object BartCardBuilder {
         val base = fetchedAt ?: now
         val estimates = etd?.estimates.orEmpty()
         val groups = if (estimates.isEmpty()) emptyList() else directions.map { dir ->
+            // One row per destination *and line colour*: e.g. Red and Yellow trains both run to
+            // SFO/Millbrae, and merging them would hide one line behind the other's colour dot.
             val lines = estimates.filter { it.direction.equals(dir, ignoreCase = true) }
-                .groupBy { it.abbreviation.ifBlank { it.destination } }
-                .map { (abbr, ests) ->
+                .groupBy { it.abbreviation.ifBlank { it.destination } to it.hexColor?.lowercase() }
+                .map { (key, ests) ->
                     val sorted = ests.sortedBy { it.minutes }
                     LineDepartures(
-                        lineId = abbr,
+                        lineId = listOfNotNull(key.first, key.second).joinToString(":"),
                         lineName = "",
                         destination = sorted.first().destination,
                         colorHex = sorted.first().hexColor,
