@@ -9,7 +9,7 @@ import doorboard.core.demo.DemoBoard
 import doorboard.core.model.BartConfig
 import doorboard.core.model.StopConfig
 import doorboard.core.model.BoardState
-import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.ratelimit.Sf511Throttle
 import doorboard.core.repo.AlertsRepository
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.EnvironmentRepository
@@ -57,7 +57,7 @@ class BoardViewModel(
     settingsFlow: Flow<Settings>,
     private val transit: TransitRepository,
     private val bart: BartRepository,
-    private val limiter: RateLimiter,
+    private val throttle: Sf511Throttle,
     private val weather: WeatherRepository,
     private val alerts: AlertsRepository,
     private val clock: Clock,
@@ -197,7 +197,7 @@ class BoardViewModel(
         val b = s.bart?.let { bart.peek(it.station) }
         // copy(), not a new BoardInputs: rebuilding it here once dropped the weather on every settings change.
         val hours = hoursLock.withLock { hoursStore.load() }
-        inputs.update { it.copy(stops = it.stops + stops.filterKeys { k -> k !in it.stops }, bart = it.bart ?: b, quotaUsed = limiter.used(), serviceHours = hours) }
+        inputs.update { it.copy(stops = it.stops + stops.filterKeys { k -> k !in it.stops }, bart = it.bart ?: b, serviceHours = hours) }
         tick.value = clock.instant()
     }
 
@@ -223,7 +223,8 @@ class BoardViewModel(
     private suspend fun transitLoop(s: Settings, transitReady: CompletableDeferred<Unit>) {
         while (true) {
             refreshWithRetry(s, onFirstPass = { transitReady.complete(Unit) })
-            delay(TRANSIT_REFRESH_MS)
+            // Every minute normally; slower when 511 reports few requests left (see Sf511Throttle).
+            delay(throttle.refreshInterval().toMillis())
         }
     }
 
@@ -248,7 +249,7 @@ class BoardViewModel(
             async {
                 delay(i * STAGGER_MS)
                 val r = transit.stop(stop.agency, stop.stopCode)
-                inputs.update { it.copy(stops = it.stops + (stop.id to r), quotaUsed = limiter.used()) }
+                inputs.update { it.copy(stops = it.stops + (stop.id to r)) }
                 if (r.status == FetchStatus.FRESH) r.data?.let { learnHours(stop, it) }
                 tick.value = clock.instant()
                 r.isOffline()

@@ -77,7 +77,7 @@ object BoardAssembler {
             Banner(
                 Severity.INFO,
                 "Next update in ${wait.toMinutes().coerceAtLeast(1)} min",
-                "511 allows 60 requests an hour, and they're used up. These are the last times received; they keep counting down until updates resume.",
+                "511 refused a request (its hourly limit), so DoorBoard is waiting before asking again. These are the last times received; they keep counting down.",
             )
         }
         val stopCards = settings.stops.map { config ->

@@ -27,10 +27,11 @@ object Body {
 data class HttpRequest(val url: String, val source: String, val headers: Map<String, String> = emptyMap())
 
 sealed interface HttpResult {
-    data class Ok(val code: Int, val body: String) : HttpResult
+    /** [rateLimitRemaining] is the `RateLimit-Remaining` header when the server sends one (511 does). */
+    data class Ok(val code: Int, val body: String, val rateLimitRemaining: Int? = null) : HttpResult
 
     /** The server answered with a non-2xx status. */
-    data class HttpError(val code: Int) : HttpResult
+    data class HttpError(val code: Int, val rateLimitRemaining: Int? = null) : HttpResult
 
     /** No response at all (offline, DNS, timeout). The request never reached the server's counter. */
     data class NetworkError(val message: String) : HttpResult
@@ -67,8 +68,9 @@ class OkHttpFetcher(
                 override fun onResponse(call: Call, response: Response) {
                     val r = try {
                         response.use {
-                            if (it.isSuccessful) HttpResult.Ok(it.code, Body.stripBom(it.body?.string().orEmpty()))
-                            else HttpResult.HttpError(it.code)
+                            val remaining = it.header("RateLimit-Remaining")?.trim()?.toIntOrNull()
+                            if (it.isSuccessful) HttpResult.Ok(it.code, Body.stripBom(it.body?.string().orEmpty()), remaining)
+                            else HttpResult.HttpError(it.code, remaining)
                         }
                     } catch (e: IOException) {
                         HttpResult.NetworkError(e.javaClass.simpleName)
@@ -78,8 +80,8 @@ class OkHttpFetcher(
             })
         }
         val outcome = when (result) {
-            is HttpResult.Ok -> "HTTP ${result.code} ${result.body.length} chars"
-            is HttpResult.HttpError -> "HTTP ${result.code}"
+            is HttpResult.Ok -> "HTTP ${result.code} ${result.body.length} chars" + (result.rateLimitRemaining?.let { " remaining $it" } ?: "")
+            is HttpResult.HttpError -> "HTTP ${result.code}" + (result.rateLimitRemaining?.let { " remaining $it" } ?: "")
             is HttpResult.NetworkError -> "network error ${result.message}"
         }
         log.log(request.source, "$outcome at ${timeFormat.format(clock.instant())}")

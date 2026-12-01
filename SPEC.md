@@ -52,16 +52,21 @@ The phone sits with DoorBoard on screen, no screen lock, system screen timeout o
 - **Wi-Fi reconnecting after wake:** retry failures after 1, 2, 4 and 8 s, giving up after about 20 s. Keep cached data and mark it stale.
 - All network calls log under the logcat tag `DoorBoard.Net` with the source name and time only, never the URL query string, so we can confirm nothing is fetched while the screen is off. Never log settings, keys, stop IDs or coordinates.
 
-### 511 rate limit (hard requirement)
+### 511 rate limit
 
-511 allows **60 requests per rolling hour per key, across all 511 endpoints.**
+511 documents **60 requests per 3600 seconds per key**. Measured on 1 Dec 2026:
 
-- Keep a log of 511 request times in DataStore. Before every 511 request, drop entries older than 60 minutes.
-- Budget by priority. Stop predictions may use the log up to 55 entries. Alerts and schedules may only use it up to 45, so they never starve arrivals. Over budget: skip, keep the cache (still counting down), and put "Next update in X min" behind the red ⓘ on each affected 511 card (any agency); no banner, and no red outline for this alone.
+- Every response carries `RateLimit-Limit: 60` and `RateLimit-Remaining: N`.
+- The limit is enforced **per load-balanced server**: consecutive responses report different, interleaved counts, and about 240 requests in an hour (≈ 4 servers × 60) went through before the first refusal. Stop predictions and other endpoints share the same counters.
+- A refusal is `HTTP 429 Too Many Requests.` with the text body "The allowed number of requests 60 per 3600 seconds has been exceeded." and `RateLimit-Remaining: 0`; **no `Retry-After` header**. After the first 429, some requests still succeed (other servers).
+
+DoorBoard paces itself from that header (`Sf511Throttle`), with no local hourly count:
+
+- Refresh stops every **1 minute** while the screen is on; slower when the **lowest `RateLimit-Remaining` of the last 5 responses** is low: under 30 → 2 min, under 20 → 3 min, under 10 → 5 min. It speeds back up as higher counts come in.
+- On a **429**: send nothing to 511 for **5 minutes**, then try once; a **second 429 in a row** pauses **10 minutes**. Any success clears the strikes. During a pause, cards keep the last times (counting down) and put "Next update in N min" behind their ⓘ.
 - Never request the same stop more often than every 30 s, however often the phone is woken.
-- Footer shows "511: 12/60 this hour".
-- BART, Open-Meteo, NWS, Census and GBFS requests don't count.
-- Unit-test the limiter with a fake clock, including 30 wakes within one hour.
+- Settings shows the counts from the last 5 responses, the current refresh interval, and any pause.
+- BART, Open-Meteo, NWS, Census and GBFS requests don't touch 511's limit.
 
 ## Data sources
 
@@ -157,7 +162,7 @@ Whatever the input, store latitude/longitude **rounded to 2 decimals (~1 km)**, 
 
 Portrait, dark theme, large type readable from 1.5 m. Arrival minutes ≥ 28 sp, labels ≥ 16 sp. Immersive mode (bars hidden).
 
-1. **Status line.** On phones with a camera notch at the top, it sits in the strip beside the notch (split around the cutout reported by Android): time and short date ("Mon 30") on the left; "↻ 10:21p" (last update, red when stale), battery and ⚙ on the right. Without a usable top cutout it gets its own row: time, date, "Updated 9:13p" (red when transit data is over 3 min old); on the right, battery % (red below 20%, bolt while charging), the 511 count "12/60" (red at 55), and the settings ⚙ (**long-press** opens settings). No footer: data credits (511.org, BART, Open-Meteo CC BY 4.0, NWS) are in Settings → About.
+1. **Status line.** On phones with a camera notch at the top, it sits in the strip beside the notch (split around the cutout reported by Android): time and short date ("Mon 30") on the left; "↻ 10:21p" (last update, red when stale), battery and ⚙ on the right. Without a usable top cutout it gets its own row: time, date, "Updated 9:13p" (red when transit data is over 3 min old); on the right, battery % (red below 20%, bolt while charging), and the settings ⚙ (**long-press** opens settings). No footer: data credits (511.org, BART, Open-Meteo CC BY 4.0, NWS) are in Settings → About.
 2. **Banners** (only when present, stacked, newest/most severe first, at most 3 then "+N more"):
    - Banners are one slim line; tapping one opens its full text. Only these are banners:
      - **Red:** NWS alerts with severity *Severe* or *Extreme* (tsunami, hurricane, tornado, flash flood, red flag, evacuation, shelter in place…).
@@ -262,7 +267,7 @@ While DoorBoard is on screen it sets its own window brightness (no permission, n
 
 - After a wake, cached data appears in under 1 s and fresh data within about 5 s on Wi-Fi.
 - With the screen off for 10 minutes, logcat shows no `DoorBoard.Net` lines.
-- 30 wakes in one hour never send more than 55 requests to 511.
+- A 429 from 511 pauses 511 requests for 5 minutes (10 after two in a row); low `RateLimit-Remaining` counts slow refreshes.
 - All unit tests pass.
 - A fresh install shows the setup wizard, with no stops, station or location pre-filled.
 - Every number on the board is readable from 1.5 m.

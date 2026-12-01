@@ -6,18 +6,16 @@ import doorboard.core.alerts.TransitAlert
 import doorboard.core.alerts.TransitAlertsParser
 import doorboard.core.net.HttpFetcher
 import doorboard.core.net.HttpRequest
-import doorboard.core.ratelimit.Priority
-import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.ratelimit.Sf511Throttle
 import java.time.Clock
 import java.time.Duration
 
 /**
- * Service alerts: 511 per agency (counts toward the 511 budget at background priority, so it
- * can never starve arrivals) and BART advisories (no 511 quota). Both cached 15 minutes.
+ * Service alerts: 511 per agency (paced by the 511 throttle) and BART advisories (no 511 quota). Both cached 15 minutes.
  */
 class AlertsRepository(
     private val http: HttpFetcher,
-    private val limiter: RateLimiter,
+    private val throttle: Sf511Throttle,
     private val cache: BodyCache,
     private val clock: Clock,
     private val sf511Key: suspend () -> String,
@@ -35,8 +33,7 @@ class AlertsRepository(
             http = http,
             request = { HttpRequest("https://api.511.org/transit/servicealerts?api_key=${enc(key)}&agency=${enc(agency)}&format=json", "511") },
             noKey = key.isEmpty(),
-            limiter = limiter,
-            priority = Priority.BACKGROUND,
+            throttle = throttle,
             parse = TransitAlertsParser::parse,
             freshFor = FRESH_FOR,
         )
@@ -51,8 +48,7 @@ class AlertsRepository(
             http = http,
             request = { HttpRequest("https://api.bart.gov/api/bsa.aspx?cmd=bsa&key=${enc(key)}&json=y", "bart") },
             noKey = key.isEmpty(),
-            limiter = null,
-            priority = Priority.BACKGROUND,
+            throttle = null,
             parse = BartAdvisoryParser::parse,
             freshFor = FRESH_FOR,
         )

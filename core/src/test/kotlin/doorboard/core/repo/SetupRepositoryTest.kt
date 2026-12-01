@@ -4,8 +4,8 @@ import doorboard.core.Fixtures
 import doorboard.core.TestClock
 import doorboard.core.geo.LocationQuery
 import doorboard.core.net.HttpResult
-import doorboard.core.ratelimit.InMemoryRequestLogStore
-import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.ratelimit.InMemoryThrottleStore
+import doorboard.core.ratelimit.Sf511Throttle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -15,22 +15,22 @@ import java.time.Instant
 class SetupRepositoryTest {
     private val t0 = Instant.parse("2026-12-01T04:00:00Z")
 
-    private fun repo(respond: (String) -> HttpResult): Triple<SetupRepository, FakeHttp, Pair<TestClock, RateLimiter>> {
+    private fun repo(respond: (String) -> HttpResult): Triple<SetupRepository, FakeHttp, Pair<TestClock, Sf511Throttle>> {
         val clock = TestClock(t0)
-        val limiter = RateLimiter(InMemoryRequestLogStore(), clock)
+        val limiter = Sf511Throttle(InMemoryThrottleStore(), clock)
         val http = FakeHttp { respond(it.url) }
         val cache = InMemoryBodyCache()
         val transit = TransitRepository(http, limiter, cache, clock, apiKey = { "k" })
         return Triple(SetupRepository(http, limiter, cache, clock, transit), http, clock to limiter)
     }
 
-    @Test fun `agencies come from 511 operators, cached for 30 days, and count toward the limit`() = runTest {
-        val (setup, http, cl) = repo { HttpResult.Ok(200, Fixtures.read("sf511/operators.json")) }
+    @Test fun `agencies come from 511 operators, cached for 30 days, and report 511's remaining count`() = runTest {
+        val (setup, http, cl) = repo { HttpResult.Ok(200, Fixtures.read("sf511/operators.json"), rateLimitRemaining = 42) }
         val first = setup.operators("my-key")
         assertEquals(FetchStatus.FRESH, first.status)
         assertTrue(first.data!!.any { it.id == "SF" })
         assertTrue(http.requests.single().url.contains("api_key=my-key"))
-        assertEquals(1, cl.second.used())
+        assertEquals(listOf(42), cl.second.snapshot().recentRemaining)
         cl.first.advanceSeconds(29L * 24 * 3600)
         assertEquals(FetchStatus.CACHED_RECENT, setup.operators("my-key").status)
         assertEquals(1, http.requests.size)

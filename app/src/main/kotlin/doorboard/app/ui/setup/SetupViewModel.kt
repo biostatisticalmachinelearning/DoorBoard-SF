@@ -9,7 +9,8 @@ import doorboard.core.geo.LocationInput
 import doorboard.core.geo.Operator
 import doorboard.core.geo.StopLookup
 import doorboard.core.net.ParseException
-import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.ratelimit.Sf511Throttle
+import doorboard.core.ratelimit.ThrottleSnapshot
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.FetchStatus
 import doorboard.core.repo.Fetched
@@ -33,10 +34,10 @@ class SetupViewModel(
     private val transit: TransitRepository,
     private val bart: BartRepository,
     private val weather: WeatherRepository,
-    private val limiter: RateLimiter,
+    private val throttle: Sf511Throttle,
 ) : ViewModel() {
-    /** 511 requests in the last rolling hour (60 allowed). */
-    suspend fun quotaUsed(): Int = limiter.used()
+    /** 511's RateLimit-Remaining from the last few responses, the refresh interval, and any pause. */
+    suspend fun throttleSnapshot(): ThrottleSnapshot = throttle.snapshot()
 
     val settings: StateFlow<Settings?> = store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 

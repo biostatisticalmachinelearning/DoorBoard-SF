@@ -4,8 +4,8 @@ import doorboard.core.model.StopConfig
 import doorboard.core.net.HttpFetcher
 import doorboard.core.net.HttpRequest
 import doorboard.core.net.HttpResult
-import doorboard.core.ratelimit.InMemoryRequestLogStore
-import doorboard.core.ratelimit.RateLimiter
+import doorboard.core.ratelimit.InMemoryThrottleStore
+import doorboard.core.ratelimit.Sf511Throttle
 import doorboard.core.repo.AlertsRepository
 import doorboard.core.repo.BartRepository
 import doorboard.core.repo.InMemoryBodyCache
@@ -89,7 +89,7 @@ class BoardViewModelTest {
 
     private fun TestScope.vm(settings: Settings, http: HttpFetcher): BoardViewModel {
         val clock = SchedulerClock(this, start)
-        val limiter = RateLimiter(InMemoryRequestLogStore(), clock)
+        val limiter = Sf511Throttle(InMemoryThrottleStore(), clock)
         val cache = InMemoryBodyCache()
         return BoardViewModel(
             MutableStateFlow(settings),
@@ -178,7 +178,7 @@ class BoardViewModelTest {
     @Test fun `weather survives a transit settings change such as a new key`() = runTest {
         val settings = MutableStateFlow(withWeather)
         val clock = SchedulerClock(this, start)
-        val limiter = RateLimiter(InMemoryRequestLogStore(), clock)
+        val limiter = Sf511Throttle(InMemoryThrottleStore(), clock)
         val cache = InMemoryBodyCache()
         val http = AllGoodFetcher()
         val vm = BoardViewModel(
@@ -200,7 +200,7 @@ class BoardViewModelTest {
     @Test fun `a fresh stop fetch is recorded for learning last and first trips`() = runTest {
         val storage = doorboard.core.transit.InMemoryServiceHoursStorage()
         val clock = SchedulerClock(this, start)
-        val limiter = RateLimiter(InMemoryRequestLogStore(), clock)
+        val limiter = Sf511Throttle(InMemoryThrottleStore(), clock)
         val cache = InMemoryBodyCache()
         val http = CountingFetcher()
         val settings = live.copy(stops = listOf(StopConfig("a", "SF", "40001", "Oak St", lines = listOf("12", "27"))))
@@ -215,6 +215,22 @@ class BoardViewModelTest {
         val job = launch { vm.runWhileResumed() }
         advanceTimeBy(2_000)
         assertEquals(setOf("SF:40001:12", "SF:40001:27"), storage.load().lines.keys)
+        job.cancel()
+    }
+
+    @Test fun `a low remaining count from 511 slows refreshes to every three minutes`() = runTest {
+        val http = object : HttpFetcher {
+            val stopRequests = mutableListOf<Long>()
+            override suspend fun get(request: HttpRequest): HttpResult {
+                if ("StopMonitoring" in request.url) stopRequests += testScheduler.currentTime
+                return HttpResult.Ok(200, EMPTY_STOP, rateLimitRemaining = 15)
+            }
+        }
+        val vm = vm(live, http)
+        val job = launch { vm.runWhileResumed() }
+        advanceTimeBy(7 * 60_000 + 500)
+        // Fetched at 0, 3 and 6 minutes rather than every minute.
+        assertEquals(3, http.stopRequests.size)
         job.cancel()
     }
 

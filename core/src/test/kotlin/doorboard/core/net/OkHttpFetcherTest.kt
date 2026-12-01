@@ -43,6 +43,13 @@ class OkHttpFetcherTest {
         assertFalse(logs.single().contains("12345"))
     }
 
+    @Test fun `captures 511's RateLimit-Remaining header, also on a 429`() = runTest {
+        server.enqueue(MockResponse().setBody("{}").addHeader("RateLimit-Limit", "60").addHeader("RateLimit-Remaining", "31"))
+        server.enqueue(MockResponse().setResponseCode(429).addHeader("RateLimit-Remaining", "0").setBody("The allowed number of requests 60 per 3600 seconds has been exceeded."))
+        assertEquals(HttpResult.Ok(200, "{}", 31), fetcher(testScheduler).get(HttpRequest(server.url("/").toString(), "511")))
+        assertEquals(HttpResult.HttpError(429, 0), fetcher(testScheduler).get(HttpRequest(server.url("/").toString(), "511")))
+    }
+
     @Test fun `HTTP errors are reported with their status`() = runTest {
         server.enqueue(MockResponse().setResponseCode(503))
         assertEquals(HttpResult.HttpError(503), fetcher(testScheduler).get(HttpRequest(server.url("/").toString(), "bart")))

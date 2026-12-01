@@ -4,7 +4,6 @@ import doorboard.core.model.Forecast
 import doorboard.core.model.UnitSystem
 import doorboard.core.net.HttpFetcher
 import doorboard.core.net.HttpRequest
-import doorboard.core.ratelimit.Priority
 import doorboard.core.settings.WeatherLocation
 import doorboard.core.weather.OpenMeteoParser
 import java.time.Clock
@@ -29,8 +28,7 @@ class WeatherRepository(
         http = http,
         request = { HttpRequest(url(location, units), "weather") },
         noKey = false,
-        limiter = null,
-        priority = Priority.BACKGROUND,
+        throttle = null,
         parse = { OpenMeteoParser.parse(it, units) },
         freshFor = FRESH_FOR,
     )
