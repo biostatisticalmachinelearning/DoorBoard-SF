@@ -32,6 +32,25 @@ data class NwsAlert(
 data class NwsSplit(val banners: List<Banner>, val cardItems: List<Banner>)
 
 object NwsAlertsParser {
+    private val perEvent = Regex("""For the ((?:[A-Z][\w-]*\s)+?(?:Advisory|Warning|Watch|Statement|Emergency|Outlook|Message)),\s*""")
+
+    /**
+     * NWS sometimes issues one bulletin for several hazards and repeats the whole text on each
+     * alert, with sections like "For the Beach Hazards Statement, … For the Coastal Flood
+     * Advisory, …". Keep only the parts for [event]; sections without such parts stay as they are.
+     */
+    internal fun focusOn(text: String, event: String): String =
+        text.split("\n\n").joinToString("\n\n") { para ->
+            val matches = perEvent.findAll(para).toList()
+            if (matches.isEmpty()) return@joinToString para
+            val own = matches.indexOfFirst { it.groupValues[1].trim().equals(event, ignoreCase = true) }
+            if (own < 0) return@joinToString para
+            val start = matches[own].range.last + 1
+            val end = matches.getOrNull(own + 1)?.range?.first ?: para.length
+            val body = para.substring(start, end).trim().replaceFirstChar { it.uppercase() }
+            para.substring(0, matches.first().range.first) + body
+        }
+
     /** NWS wraps text at ~70 columns; join lines within a paragraph, keep blank-line breaks. */
     internal fun unwrap(text: String): String =
         text.replace("\r\n", "\n").trim()
@@ -50,8 +69,8 @@ object NwsAlertsParser {
                 severity = p.str("severity").orEmpty(),
                 urgency = p.str("urgency").orEmpty(),
                 headline = p.str("headline").orEmpty(),
-                description = unwrap(p.str("description").orEmpty()),
-                instruction = unwrap(p.str("instruction").orEmpty()),
+                description = focusOn(unwrap(p.str("description").orEmpty()), p.str("event").orEmpty()),
+                instruction = focusOn(unwrap(p.str("instruction").orEmpty()), p.str("event").orEmpty()),
                 onset = parseInstant(p.str("onset")) ?: parseInstant(p.str("effective")),
                 ends = parseInstant(p.str("ends")) ?: parseInstant(p.str("expires")),
                 status = p.str("status").orEmpty(),

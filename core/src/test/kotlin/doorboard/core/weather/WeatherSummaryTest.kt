@@ -105,5 +105,7 @@ class WeatherSummaryTest {
         assertNull(WeatherSummary.uv(day, 7, LocalDateTime.of(2026, 12, 1, 10, 0)))
         assertNull(WeatherSummary.uv(day, 6, LocalDateTime.of(2026, 12, 1, 17, 0)))
         assertNull(WeatherSummary.uv(null, 6, LocalDateTime.of(2026, 12, 1, 10, 0)))
+        // Not in the middle of the night, before sunrise.
+        assertNull(WeatherSummary.uv(day, 6, LocalDateTime.of(2026, 12, 1, 0, 23)))
     }
 }

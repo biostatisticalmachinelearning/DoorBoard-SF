@@ -25,6 +25,25 @@ class WeatherAlertsTest {
         assertTrue(a.description.contains("\n\n* WHERE"))
     }
 
+    @Test fun `a combined bulletin keeps only each alert's own parts`() {
+        val alerts = NwsAlertsParser.parse(Fixtures.read("nws/alerts_combined.json"))
+        val flood = alerts.single { it.event == "Coastal Flood Advisory" }.description
+        val beach = alerts.single { it.event == "Beach Hazards Statement" }.description
+        assertTrue(flood, flood.startsWith("* WHAT...Up to 1.2 ft of inundation"))
+        assertTrue(flood, !flood.contains("sneaker waves") && !flood.contains("For the "))
+        assertTrue(flood, flood.contains("* WHEN...From 3 AM Tuesday"))
+        assertTrue(beach, beach.startsWith("* WHAT...An increased risk for sneaker waves"))
+        assertTrue(beach, !beach.contains("inundation") && !beach.contains("For the "))
+        assertTrue(beach, beach.contains("* WHEN...Through Wednesday evening"))
+        // Sections that apply to both stay in both.
+        assertTrue(flood.contains("* WHERE...San Francisco") && beach.contains("* WHERE...San Francisco"))
+    }
+
+    @Test fun `text without per-alert parts is unchanged`() {
+        val text = "* WHAT...Southwest winds 20 to 30 mph.\n\n* WHERE...San Francisco."
+        assertEquals(text, NwsAlertsParser.focusOn(text, "Wind Advisory"))
+    }
+
     private fun alert(event: String, severity: String, ends: String = "2026-12-01T10:00:00Z", status: String = "Actual") =
         NwsAlert("id-$event", event, severity, "Immediate", "$event in effect", "Details.", "Move to high ground.", Instant.parse("2026-12-01T03:00:00Z"), Instant.parse(ends), status)
 
