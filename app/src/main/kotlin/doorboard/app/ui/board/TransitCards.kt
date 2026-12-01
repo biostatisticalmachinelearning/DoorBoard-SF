@@ -1,0 +1,209 @@
+package doorboard.app.ui.board
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import doorboard.app.ui.theme.BoardColors
+import doorboard.app.ui.theme.BoardType
+import doorboard.core.model.Arrival
+import doorboard.core.model.LineDepartures
+import doorboard.core.model.TimeSource
+import doorboard.core.model.TransitCard
+import doorboard.core.transit.ArrivalMath
+import java.time.Instant
+import java.time.ZoneId
+
+@Composable
+fun TransitCardView(card: TransitCard, now: Instant, zone: ZoneId, use24h: Boolean, modifier: Modifier = Modifier) {
+    val allLines = card.groups.flatMap { it.lines }
+    val chip = ArrivalMath.leaveChip(allLines, now, card.walkMinutes)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(BoardColors.Surface, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                buildAnnotatedString {
+                    append(card.title)
+                    card.subtitle?.let { withStyle(SpanStyle(color = BoardColors.TextSecondary, fontWeight = FontWeight.Normal)) { append(" · $it") } }
+                },
+                style = BoardType.CardTitle,
+                color = BoardColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 6.dp),
+            )
+            if (card.isStale) Text("stale", style = BoardType.Small, color = BoardColors.Stale, modifier = Modifier.padding(end = 6.dp))
+            chip?.let { Pill(it, BoardColors.LeaveChip, Color.White) }
+        }
+        card.notice?.let {
+            Text(it, style = BoardType.Label, color = BoardColors.TextSecondary, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (card.groups.size <= 1) {
+            card.groups.firstOrNull()?.lines?.forEach { line ->
+                LineRow(line, now, zone, use24h, card.walkMinutes)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 2.dp)) {
+                card.groups.forEach { group ->
+                    Column(Modifier.weight(1f)) {
+                        group.title?.let { Text(it, style = BoardType.Small, color = BoardColors.TextMuted) }
+                        group.lines.forEach { line -> StackedLineCell(line, now, zone, use24h, card.walkMinutes) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One line on a single-column card: badge · destination · times. */
+@Composable
+private fun LineRow(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+    ) {
+        RouteBadge(line)
+        Text(
+            line.destination,
+            style = BoardType.Label,
+            color = BoardColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+        )
+        Times(line, now, zone, use24h, walk, compact = false)
+    }
+}
+
+/** One destination in a multi-column card (BART): name above, times below. */
+@Composable
+private fun StackedLineCell(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int) {
+    Column(Modifier.padding(vertical = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (line.lineName.isBlank()) ColorDot(line.colorHex) else RouteBadge(line)
+            Text(
+                line.destination,
+                style = BoardType.Label.copy(fontSize = 15.sp),
+                color = BoardColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+        Times(line, now, zone, use24h, walk, compact = true)
+    }
+}
+
+@Composable
+private fun Times(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int, compact: Boolean) {
+    val upcoming = ArrivalMath.upcoming(line.arrivals, now)
+    when {
+        upcoming.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
+            upcoming.forEachIndexed { i, arrival ->
+                if (i > 0) {
+                    if (compact) Spacer(Modifier.width(8.dp)) else Text(" · ", style = BoardType.Label, color = BoardColors.TextMuted)
+                }
+                ArrivalTime(arrival, now, ArrivalMath.isCatchable(arrival, now, walk))
+            }
+            if (!compact) Text(" min", style = BoardType.Small, color = BoardColors.TextMuted, modifier = Modifier.padding(top = 8.dp))
+        }
+        line.resumesAt != null -> Text(
+            "Ended · resumes ${formatClock(line.resumesAt!!, zone, use24h)}",
+            style = BoardType.Small,
+            color = BoardColors.TextMuted,
+            maxLines = 1,
+        )
+        else -> Text("No predictions", style = BoardType.Label, color = BoardColors.TextMuted)
+    }
+}
+
+/** A single minutes value, styled so live vs scheduled is obvious from across the room. */
+@Composable
+private fun ArrivalTime(arrival: Arrival, now: Instant, catchable: Boolean) {
+    val live = arrival.source == TimeSource.LIVE
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.alpha(if (catchable) 1f else 0.4f),
+    ) {
+        if (!live) ScheduledGlyph(Modifier.size(14.dp).padding(end = 2.dp))
+        Text(
+            ArrivalMath.label(arrival.time, now),
+            style = BoardType.Minutes.copy(
+                fontWeight = if (live) FontWeight.Bold else FontWeight.Normal,
+                fontStyle = if (live) FontStyle.Normal else FontStyle.Italic,
+            ),
+            color = if (live) BoardColors.Live else BoardColors.Scheduled,
+        )
+        if (live) LiveGlyph(Modifier.padding(start = 1.dp, bottom = 14.dp).size(9.dp))
+        if (arrival.isLastOfDay) {
+            Spacer(Modifier.width(4.dp))
+            Pill("LAST", BoardColors.LastTag, Color.Black)
+        }
+    }
+}
+
+@Composable
+private fun RouteBadge(line: LineDepartures) {
+    val bg = line.colorHex?.let { parseHex(it) } ?: BoardColors.SurfaceRaised
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 40.dp)
+            .background(bg, RoundedCornerShape(8.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(line.lineName, style = BoardType.CardTitle.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), color = BoardColors.TextPrimary, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ColorDot(hex: String?) {
+    Box(
+        Modifier
+            .size(12.dp)
+            .background(hex?.let { parseHex(it) } ?: BoardColors.TextMuted, CircleShape),
+    )
+}
+
+@Composable
+fun Pill(text: String, bg: Color, fg: Color) {
+    Text(
+        text,
+        style = BoardType.Small.copy(fontWeight = FontWeight.Bold),
+        color = fg,
+        modifier = Modifier
+            .background(bg, RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+internal fun parseHex(hex: String): Color? = runCatching {
+    Color(android.graphics.Color.parseColor(if (hex.startsWith("#")) hex else "#$hex"))
+}.getOrNull()
