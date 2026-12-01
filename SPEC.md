@@ -87,7 +87,11 @@ GET https://api.511.org/transit/StopMonitoring?api_key={KEY}&agency={AGENCY}&sto
 - If a line's next arrival is ≥ 90 minutes away: "Ended · resumes {time}".
 - If an arrival is followed by a gap of ≥ 90 minutes: it gets the LAST tag and later trips are hidden.
 - A lone arrival with nothing after it is not tagged (the prediction horizon may simply end).
-- To verify with a late-night sample after the 10 pm lines stop; adjust `LastService.GAP_MINUTES` if needed.
+- Verified late at night: after a line's last trip 511 returns *nothing* for it, so the gap rule rarely fires. The board therefore **learns** service hours (`ServiceHoursLearner`):
+  - Per stop + line + day type (weekday / Saturday / Sunday; service days run 3 am–3 am), it records the last arrival seen each night once the line is then seen empty, and the first arrival seen each morning once the line was seen empty before it.
+  - It keeps the latest last trip and earliest first trip of the last 30 days, stored on the phone only.
+  - LAST: the final predicted arrival within 10 minutes of the learned last trip. After it: "No more tonight · first ~6:02a". Before the first trip: "First ~6:02a".
+  - The same night, a line seen going empty after its final bus from 8 pm on shows "No more tonight" even before anything is learned.
 - The setup wizard lists a stop's lines from a live StopMonitoring call.
 
 ### 3. 511 service alerts

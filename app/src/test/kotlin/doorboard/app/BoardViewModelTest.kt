@@ -197,6 +197,27 @@ class BoardViewModelTest {
         job.cancel()
     }
 
+    @Test fun `a fresh stop fetch is recorded for learning last and first trips`() = runTest {
+        val storage = doorboard.core.transit.InMemoryServiceHoursStorage()
+        val clock = SchedulerClock(this, start)
+        val limiter = RateLimiter(InMemoryRequestLogStore(), clock)
+        val cache = InMemoryBodyCache()
+        val http = CountingFetcher()
+        val settings = live.copy(stops = listOf(StopConfig("a", "SF", "40001", "Oak St", lines = listOf("12", "27"))))
+        val vm = BoardViewModel(
+            MutableStateFlow(settings),
+            TransitRepository(http, limiter, cache, clock, apiKey = { "k" }),
+            BartRepository(http, cache, clock, apiKey = { "p" }),
+            limiter, WeatherRepository(http, cache, clock),
+            AlertsRepository(http, limiter, cache, clock, sf511Key = { "k" }, bartKey = { "p" }), clock,
+            zone = { ZoneOffset.UTC }, hoursStore = storage,
+        )
+        val job = launch { vm.runWhileResumed() }
+        advanceTimeBy(2_000)
+        assertEquals(setOf("SF:40001:12", "SF:40001:27"), storage.load().lines.keys)
+        job.cancel()
+    }
+
     @Test fun `nothing is fetched after the screen turns off`() = runTest {
         val http = CountingFetcher()
         val vm = vm(live, http)

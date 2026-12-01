@@ -23,6 +23,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import doorboard.core.sf511.StopPrediction
+import doorboard.core.transit.InMemoryServiceHoursStorage
+import doorboard.core.transit.ServiceHours
+import doorboard.core.transit.ServiceHoursLearner
+import doorboard.core.transit.ServiceHoursStorage
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -54,7 +61,9 @@ class BoardViewModel(
     private val alerts: AlertsRepository,
     private val clock: Clock,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    private val hoursStore: ServiceHoursStorage = InMemoryServiceHoursStorage(),
 ) : ViewModel() {
+    private val hoursLock = Mutex()
     val settings: StateFlow<Settings?> = settingsFlow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val inputs = MutableStateFlow(BoardInputs(emptyMap(), null, 0))
     private val tick = MutableStateFlow(clock.instant())
@@ -138,11 +147,31 @@ class BoardViewModel(
     }
 
     /** Cached data appears within a frame of waking, before any request. */
+    /**
+     * Records what a fresh fetch showed for each line at this stop, so the board learns last and
+     * first trips. Lines: the ones chosen, or (for "all lines") every line seen there before or now.
+     */
+    private suspend fun learnHours(stop: StopConfig, predictions: List<StopPrediction>) = hoursLock.withLock {
+        val now = clock.instant()
+        var hours = hoursStore.load()
+        val prefix = ServiceHours.key(stop.agency, stop.stopCode, "")
+        val lines = stop.lines.ifEmpty {
+            (predictions.map { it.lineRef } + hours.lines.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }).distinct()
+        }
+        for (line in lines) {
+            val times = predictions.filter { it.lineRef.equals(line, ignoreCase = true) }.map { it.arrival }
+            hours = ServiceHoursLearner.observe(hours, ServiceHours.key(stop.agency, stop.stopCode, line), times, now, zone())
+        }
+        hoursStore.save(hours)
+        inputs.update { it.copy(serviceHours = hours) }
+    }
+
     private suspend fun showCached(s: Settings) {
         val stops = s.stops.mapNotNull { stop -> transit.peek(stop.agency, stop.stopCode)?.let { stop.id to it } }.toMap()
         val b = s.bart?.let { bart.peek(it.station) }
         // copy(), not a new BoardInputs: rebuilding it here once dropped the weather on every settings change.
-        inputs.update { it.copy(stops = it.stops + stops.filterKeys { k -> k !in it.stops }, bart = it.bart ?: b, quotaUsed = limiter.used()) }
+        val hours = hoursLock.withLock { hoursStore.load() }
+        inputs.update { it.copy(stops = it.stops + stops.filterKeys { k -> k !in it.stops }, bart = it.bart ?: b, quotaUsed = limiter.used(), serviceHours = hours) }
         tick.value = clock.instant()
     }
 
@@ -194,6 +223,7 @@ class BoardViewModel(
                 delay(i * STAGGER_MS)
                 val r = transit.stop(stop.agency, stop.stopCode)
                 inputs.update { it.copy(stops = it.stops + (stop.id to r), quotaUsed = limiter.used()) }
+                if (r.status == FetchStatus.FRESH) r.data?.let { learnHours(stop, it) }
                 tick.value = clock.instant()
                 r.isOffline()
             }

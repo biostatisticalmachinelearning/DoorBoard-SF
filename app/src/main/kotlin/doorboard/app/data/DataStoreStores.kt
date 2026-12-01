@@ -8,6 +8,8 @@ import doorboard.core.net.DoorJson
 import doorboard.core.ratelimit.RequestLogStore
 import doorboard.core.repo.BodyCache
 import doorboard.core.repo.CachedBody
+import doorboard.core.transit.ServiceHours
+import doorboard.core.transit.ServiceHoursStorage
 import kotlinx.coroutines.flow.first
 import java.time.Instant
 
@@ -32,5 +34,14 @@ class DataStoreBodyCache(private val store: DataStore<Preferences>) : BodyCache 
 
     override suspend fun put(key: String, value: CachedBody) {
         store.edit { it[keyFor(key)] = DoorJson.encodeToString(CachedBody.serializer(), value) }
+    }
+}
+
+/** Learned last/first trips per line, as one small JSON document. */
+class DataStoreServiceHours(private val store: DataStore<Preferences>) : ServiceHoursStorage {
+    private val key = stringPreferencesKey("service_hours")
+    override suspend fun load(): ServiceHours = ServiceHours.decode(store.data.first()[key])
+    override suspend fun save(hours: ServiceHours) {
+        store.edit { it[key] = hours.encode() }
     }
 }
