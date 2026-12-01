@@ -1,0 +1,86 @@
+package doorboard.core.board
+
+import doorboard.core.bart.BartEtd
+import doorboard.core.model.Banner
+import doorboard.core.model.BoardState
+import doorboard.core.model.FooterInfo
+import doorboard.core.model.Severity
+import doorboard.core.model.TransitCard
+import doorboard.core.repo.FetchStatus
+import doorboard.core.repo.Fetched
+import doorboard.core.settings.Settings
+import doorboard.core.sf511.StopPrediction
+import doorboard.core.transit.BartCardBuilder
+import doorboard.core.transit.StopCardBuilder
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+
+/** The latest result per source; null means "not loaded yet". */
+data class BoardInputs(
+    val stops: Map<String, Fetched<List<StopPrediction>>>,
+    val bart: Fetched<BartEtd>?,
+    val quotaUsed: Int,
+)
+
+/** Pure: settings + latest fetch results + time → what the board shows. */
+object BoardAssembler {
+    val STALE_AFTER: Duration = Duration.ofMinutes(3)
+    private const val LOADING = "Loading…"
+
+    /** Why a card has nothing to show yet. */
+    private fun noDataNotice(f: Fetched<*>?): String = when (f?.status) {
+        null -> LOADING
+        FetchStatus.NO_KEY -> "Needs a 511 key"
+        FetchStatus.QUOTA_LIMITED -> "Waiting for the 511 hourly limit"
+        FetchStatus.FAILED -> if (f.httpCode != null) "Couldn't load (HTTP ${f.httpCode})" else "Couldn't connect"
+        else -> LOADING
+    }
+
+    fun assemble(settings: Settings, inputs: BoardInputs, now: Instant, zone: ZoneId): BoardState {
+        fun stale(f: Fetched<*>?) = f?.fetchedAt?.let { Duration.between(it, now) > STALE_AFTER } ?: false
+
+        val stopCards = settings.stops.map { config ->
+            val f = inputs.stops[config.id]
+            val card = StopCardBuilder.build(config, f?.data.orEmpty(), f?.fetchedAt, now, isStale = stale(f))
+            if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
+        }
+        val bartCard: TransitCard? = settings.bart?.let { config ->
+            val f = inputs.bart
+            val card = BartCardBuilder.build(config, f?.data, f?.fetchedAt, now, isStale = stale(f))
+            if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
+        }
+        val transit = stopCards + listOfNotNull(bartCard)
+
+        val results = inputs.stops.values.toList()
+        val banners = buildList {
+            when {
+                results.any { it.status == FetchStatus.NO_KEY } ->
+                    add(Banner(Severity.WARNING, "Add your 511 key to see bus times", "Long-press ⚙ in the corner for settings"))
+                results.any { it.httpCode == 401 || it.httpCode == 403 } ->
+                    add(Banner(Severity.WARNING, "511 rejected the API key", "Check it in settings (long-press ⚙)"))
+            }
+            results.filter { it.status == FetchStatus.QUOTA_LIMITED }.mapNotNull { it.retryIn }.maxOrNull()?.let { wait ->
+                add(Banner(Severity.INFO, "Next bus update in ${wait.toMinutes().coerceAtLeast(1)} min"))
+            }
+            settings.pinnedNote.trim().takeIf { it.isNotEmpty() }?.let { add(Banner(Severity.INFO, it)) }
+        }
+
+        val loaded = (results + listOfNotNull(inputs.bart)).mapNotNull { it.fetchedAt }
+        return BoardState(
+            now = now,
+            zone = zone,
+            isDemo = false,
+            banners = banners,
+            transit = transit,
+            weather = null,
+            footer = FooterInfo(
+                updatedAt = loaded.minOrNull(),
+                isStale = transit.any { it.isStale },
+                quotaUsed = inputs.quotaUsed,
+                quotaLimit = 60,
+                credits = "Data: 511.org · BART · Open-Meteo.com",
+            ),
+        )
+    }
+}

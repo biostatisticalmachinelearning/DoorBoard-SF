@@ -61,13 +61,13 @@ class InMemoryBodyCache : BodyCache {
 /** Never ask a source for the same thing more than once every 30 s, however often the phone wakes. */
 val MIN_REFETCH: Duration = Duration.ofSeconds(30)
 
-private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
 /**
  * Shared fetch-with-cache flow. When [limiter] is set, each request needs a permit at
  * [priority]; [parse] may throw [ParseException].
  */
-private suspend fun <T> cachedFetch(
+internal suspend fun <T> cachedFetch(
     cache: BodyCache,
     cacheKey: String,
     clock: Clock,
@@ -77,6 +77,7 @@ private suspend fun <T> cachedFetch(
     limiter: RateLimiter?,
     priority: Priority,
     parse: (String) -> T,
+    freshFor: Duration = MIN_REFETCH,
 ): Fetched<T> {
     val now = clock.instant()
     val cached = cache.get(cacheKey)
@@ -84,7 +85,7 @@ private suspend fun <T> cachedFetch(
     fun fromCache(status: FetchStatus, retryIn: Duration? = null, code: Int? = null) =
         Fetched(cachedData, cached?.fetchedAt, status, retryIn, code)
 
-    if (cached != null && cachedData != null && Duration.between(cached.fetchedAt, now) < MIN_REFETCH) {
+    if (cached != null && cachedData != null && Duration.between(cached.fetchedAt, now) < freshFor) {
         return fromCache(FetchStatus.CACHED_RECENT)
     }
     if (noKey) return fromCache(FetchStatus.NO_KEY)
@@ -107,6 +108,12 @@ private suspend fun <T> cachedFetch(
     }
 }
 
+internal suspend fun <T> peekCache(cache: BodyCache, key: String, parse: (String) -> T): Fetched<T>? {
+    val c = cache.get(key) ?: return null
+    val data = runCatching { parse(c.body) }.getOrNull() ?: return null
+    return Fetched(data, c.fetchedAt, FetchStatus.CACHED_RECENT)
+}
+
 /** 511 StopMonitoring for any agency, behind the cache, the 30 s rule and the rate limiter. */
 class TransitRepository(
     private val http: HttpFetcher,
@@ -116,6 +123,10 @@ class TransitRepository(
     private val apiKey: suspend () -> String?,
     private val baseUrl: String = "https://api.511.org/transit/",
 ) {
+    /** Cached data only, never a request. Null when nothing is cached. */
+    suspend fun peek(agency: String, stopCode: String): Fetched<List<StopPrediction>>? =
+        peekCache(cache, "511:sm:$agency:$stopCode", StopMonitoringParser::parse)
+
     suspend fun stop(agency: String, stopCode: String): Fetched<List<StopPrediction>> {
         val key = apiKey()?.trim().orEmpty()
         return cachedFetch(
@@ -145,6 +156,8 @@ class BartRepository(
     private val apiKey: suspend () -> String,
     private val baseUrl: String = "https://api.bart.gov/api/",
 ) {
+    suspend fun peek(station: String): Fetched<BartEtd>? = peekCache(cache, "bart:etd:$station", BartEtdParser::parse)
+
     suspend fun departures(station: String): Fetched<BartEtd> {
         val key = apiKey().trim()
         return cachedFetch(

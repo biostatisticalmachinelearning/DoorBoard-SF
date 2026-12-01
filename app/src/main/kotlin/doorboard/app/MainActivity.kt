@@ -2,13 +2,19 @@ package doorboard.app
 
 import android.os.Bundle
 import android.text.format.DateFormat
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -20,8 +26,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import doorboard.app.ui.board.BoardScreen
+import doorboard.app.ui.setup.SettingsScreen
+import doorboard.app.ui.setup.SetupViewModel
+import doorboard.app.ui.setup.WizardScreen
+import doorboard.app.ui.theme.BoardColors
 import doorboard.app.ui.theme.DoorBoardTheme
-import java.time.Clock
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,29 +38,46 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
 
-        // As a home screen, Back should never leave the board.
+        // As a home screen, Back on the board should never leave it (screens handle their own Back).
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = Unit
         })
 
+        val c = (application as DoorBoardApp).container
         val deviceReader = DeviceStatusReader(applicationContext)
         setContent {
             DoorBoardTheme {
-                val vm: BoardViewModel = viewModel(factory = viewModelFactory { initializer { BoardViewModel(Clock.systemDefaultZone()) } })
-                val state by vm.state.collectAsStateWithLifecycle()
+                val boardVm: BoardViewModel = viewModel(factory = viewModelFactory {
+                    initializer { BoardViewModel(c.settingsStore.settings, c.transit, c.bart, c.limiter, c.clock) }
+                })
+                val setupVm: SetupViewModel = viewModel(factory = viewModelFactory {
+                    initializer { SetupViewModel(c.settingsStore, c.setup, c.transit, c.bart) }
+                })
+                val settings by boardVm.settings.collectAsStateWithLifecycle()
+                val state by boardVm.state.collectAsStateWithLifecycle()
+                var showSettings by rememberSaveable { mutableStateOf(false) }
+
                 val lifecycleOwner = LocalLifecycleOwner.current
-                LaunchedEffect(vm, lifecycleOwner) {
-                    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.runWhileResumed() }
+                LaunchedEffect(boardVm, lifecycleOwner) {
+                    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) { boardVm.runWhileResumed() }
                 }
-                val device = remember(state.now) { deviceReader.read() }
-                BoardScreen(
-                    state = state,
-                    device = device,
-                    use24h = DateFormat.is24HourFormat(this),
-                    onOpenSettings = {
-                        Toast.makeText(this, "Settings arrive in phase 3", Toast.LENGTH_SHORT).show()
-                    },
-                )
+
+                val s = settings
+                val board = state
+                when {
+                    s == null || board == null -> Box(Modifier.fillMaxSize().background(BoardColors.Background))
+                    s.needsSetup -> WizardScreen(setupVm)
+                    showSettings -> SettingsScreen(setupVm, onClose = { showSettings = false; hideSystemBars() })
+                    else -> {
+                        val device = remember(board.now) { deviceReader.read() }
+                        BoardScreen(
+                            state = board,
+                            device = device,
+                            use24h = DateFormat.is24HourFormat(this),
+                            onOpenSettings = { showSettings = true },
+                        )
+                    }
+                }
             }
         }
     }

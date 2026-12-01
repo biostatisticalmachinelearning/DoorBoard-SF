@@ -25,9 +25,9 @@ class ArrivalMathTest {
         assertEquals(-1, ArrivalMath.minutesUntil(at(-30), now))
     }
 
-    @Test fun `label shows Now for zero or less`() {
-        assertEquals("Now", ArrivalMath.label(at(30), now))
-        assertEquals("Now", ArrivalMath.label(at(-30), now))
+    @Test fun `label shows 0 for zero or less, never a wide word`() {
+        assertEquals("0", ArrivalMath.label(at(30), now))
+        assertEquals("0", ArrivalMath.label(at(-30), now))
         assertEquals("7", ArrivalMath.label(at(7 * 60 + 5), now))
     }
 

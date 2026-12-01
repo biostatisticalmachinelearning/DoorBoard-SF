@@ -1,6 +1,8 @@
 package doorboard.app.ui.board
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -125,7 +127,7 @@ private fun StackedLineCell(line: LineDepartures, now: Instant, zone: ZoneId, us
 private fun Times(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Boolean, walk: Int, compact: Boolean) {
     val upcoming = ArrivalMath.upcoming(line.arrivals, now)
     when {
-        upcoming.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
+        upcoming.isNotEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState(), enabled = false)) {
             upcoming.forEachIndexed { i, arrival ->
                 if (i > 0) {
                     if (compact) Spacer(Modifier.width(8.dp)) else Text(" · ", style = BoardType.Label, color = BoardColors.TextMuted)
@@ -160,6 +162,8 @@ private fun ArrivalTime(arrival: Arrival, now: Instant, catchable: Boolean) {
                 fontStyle = if (live) FontStyle.Normal else FontStyle.Italic,
             ),
             color = if (live) BoardColors.Live else BoardColors.Scheduled,
+            maxLines = 1,
+            softWrap = false,
         )
         if (live) LiveGlyph(Modifier.padding(start = 1.dp, bottom = 14.dp).size(9.dp))
         if (arrival.isLastOfDay) {
