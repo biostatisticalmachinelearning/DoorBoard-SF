@@ -225,6 +225,10 @@ Everything in the wizard, editable, plus:
 
 Realistic fake data for every card and banner, clearly labelled "DEMO" in the header. Used to try the app without a key and for README screenshots.
 
+## Scale to fit
+
+The board (and its popups) is zoomed uniformly by **min(screen width ÷ 360 dp, screen height ÷ reference height)**, where the reference height is 780 dp with a camera-notch status strip and 805 dp without one (the status line then needs its own row). So it is exactly 1× on a 360 × 780 dp phone such as the Galaxy A20e (scales from 0.995 to 1.03 snap to 1), bigger on large phones and tablets, and down to 0.6× on small phones. Because the smaller ratio is used, the board always has at least the reference width and height in its own units: no line wraps that doesn't wrap on the reference phone. Settings and setup are not scaled.
+
 ## Brightness
 
 While DoorBoard is on screen it sets its own window brightness (no permission, nothing in the background): **Brightness, middle of the day** (default 90%) from two hours after sunrise until sunset at the weather location, and **Brightness, morning & night** (default 60%) otherwise; 9 am–5 pm when sun times aren't known.
