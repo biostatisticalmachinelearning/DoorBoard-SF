@@ -113,7 +113,9 @@ private fun AdvisoryPopup(card: TransitCard, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(card.title, style = BoardType.CardTitle.copy(fontSize = 20.sp), color = Color.White)
-            val (pertinent, systemWide) = card.alerts.partition { it.severity == Severity.WARNING }
+            val updates = card.alerts.filter { it.severity == Severity.INFO }
+            val (pertinent, systemWide) = card.alerts.filter { it.severity != Severity.INFO }.partition { it.severity == Severity.WARNING }
+            updates.forEach { AdvisoryItem(it) }
             pertinent.forEach { AdvisoryItem(it) }
             if (systemWide.isNotEmpty()) {
                 if (pertinent.isNotEmpty()) Text("System-wide", style = BoardType.Small.copy(fontWeight = FontWeight.Bold), color = Color.White.copy(alpha = 0.7f))
