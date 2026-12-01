@@ -1,6 +1,8 @@
 package doorboard.app.ui.board
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -40,13 +42,23 @@ import java.time.Instant
 import java.time.ZoneId
 
 @Composable
-fun TransitCardView(card: TransitCard, now: Instant, zone: ZoneId, use24h: Boolean, modifier: Modifier = Modifier) {
+fun TransitCardView(
+    card: TransitCard,
+    now: Instant,
+    zone: ZoneId,
+    use24h: Boolean,
+    modifier: Modifier = Modifier,
+    onAlertsClick: () -> Unit = {},
+) {
     val allLines = card.groups.flatMap { it.lines }
     val chip = ArrivalMath.leaveChip(allLines, now, card.walkMinutes)
+    val hasAlerts = card.alerts.isNotEmpty()
     Column(
         modifier
             .fillMaxWidth()
             .background(BoardColors.Surface, RoundedCornerShape(12.dp))
+            // A card with service advisories is outlined in red, with a red title, so it stands out.
+            .then(if (hasAlerts) Modifier.border(2.dp, BoardColors.AlertRed, RoundedCornerShape(12.dp)) else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -56,13 +68,14 @@ fun TransitCardView(card: TransitCard, now: Instant, zone: ZoneId, use24h: Boole
                     card.subtitle?.let { withStyle(SpanStyle(color = BoardColors.TextSecondary, fontWeight = FontWeight.Normal)) { append(" · $it") } }
                 },
                 style = BoardType.CardTitle,
-                color = BoardColors.TextPrimary,
+                color = if (hasAlerts) BoardColors.AlertRed else BoardColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(end = 6.dp),
             )
             if (card.isStale) Text("stale", style = BoardType.Small, color = BoardColors.Stale, modifier = Modifier.padding(end = 6.dp))
             chip?.let { Pill(it, BoardColors.LeaveChip, Color.White) }
+            if (hasAlerts) AlertIcon(onClick = onAlertsClick, modifier = Modifier.padding(start = 6.dp))
         }
         card.notice?.let {
             Text(it, style = BoardType.Label, color = BoardColors.TextSecondary, modifier = Modifier.padding(top = 4.dp))
@@ -194,6 +207,26 @@ private fun ColorDot(hex: String?) {
             .size(12.dp)
             .background(hex?.let { parseHex(it) } ?: BoardColors.TextMuted, CircleShape),
     )
+}
+
+/** A red circled "i": this card has service advisories. Tap to read them. */
+@Composable
+fun AlertIcon(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(40.dp)
+            .clickable(onClickLabel = "Show service advisories", onClick = onClick),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(28.dp)
+                .border(2.5.dp, BoardColors.AlertRed, CircleShape),
+        ) {
+            Text("i", color = BoardColors.AlertRed, style = BoardType.CardTitle.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Normal))
+        }
+    }
 }
 
 @Composable

@@ -71,7 +71,7 @@ fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Mo
                 panel.sunset?.let { "Sunset ${formatClock(it.toLocalTime(), use24h)}" },
             ).joinToString("  ·  ")
             Text(sun, style = BoardType.Tiny, color = BoardColors.TextMuted, modifier = Modifier.weight(1f))
-            Text("wind ${panel.units.speed} · rain %", style = BoardType.Tiny, color = BoardColors.TextMuted)
+            Text("wind ${panel.units.speed} · chance of rain", style = BoardType.Tiny, color = BoardColors.TextMuted)
             panel.uvAlert?.let {
                 Spacer(Modifier.width(8.dp))
                 Pill("UV $it", BoardColors.Sun, Color.Black)
@@ -92,32 +92,10 @@ private fun HourColumn(hour: HourForecast, windyThreshold: Double, use24h: Boole
             style = BoardType.Small.copy(fontWeight = if (windy) FontWeight.Bold else FontWeight.Normal),
             color = if (windy) BoardColors.Windy else BoardColors.TextSecondary,
         )
-        RainBar(hour.precipProbability, Modifier.padding(top = 2.dp))
         Text(
             "${hour.precipProbability}",
-            style = BoardType.Tiny,
+            style = BoardType.Small,
             color = if (hour.precipProbability >= 30) BoardColors.Rain else BoardColors.TextMuted,
         )
-    }
-}
-
-@Composable
-private fun RainBar(probability: Int, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .width(8.dp)
-            .height(28.dp)
-            .background(BoardColors.SurfaceRaised, RoundedCornerShape(3.dp)),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        val fraction = (probability.coerceIn(0, 100) / 100f)
-        if (fraction > 0f) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(fraction)
-                    .background(BoardColors.Rain, RoundedCornerShape(3.dp)),
-            )
-        }
     }
 }

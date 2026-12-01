@@ -41,13 +41,17 @@ object BoardColors {
     val LeaveChip = Color(0xFF2B6CB0)
     val LastTag = Color(0xFFFFB547)
     val Stale = Color(0xFFFF6B6B)
+
+    /** The advisory icon and popup. */
+    val AlertRed = Color(0xFFFF5252)
+    val AlertBoxBg = Color(0xFF7A1414)
 }
 
 private val TabularNums = "tnum"
 
 /** Type sizes chosen for reading from about 1.5 m away. */
 object BoardType {
-    val Clock = TextStyle(fontSize = 48.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = TabularNums, lineHeight = 52.sp)
+    val Clock = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = TabularNums, lineHeight = 30.sp)
     val Minutes = TextStyle(fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = TabularNums, lineHeight = 32.sp)
     val Label = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
     val CardTitle = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
