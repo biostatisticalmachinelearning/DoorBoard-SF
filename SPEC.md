@@ -58,6 +58,7 @@ The phone sits with DoorBoard on screen, no screen lock, system screen timeout o
 
 - Every response carries `RateLimit-Limit: 60` and `RateLimit-Remaining: N`.
 - The limit is enforced **per load-balanced server**: consecutive responses report different, interleaved counts, and about 240 requests in an hour (≈ 4 servers × 60) went through before the first refusal. Stop predictions and other endpoints share the same counters.
+- After draining the counters with `operators` requests, `operators` stayed refused for 30+ minutes while stop predictions still got 200s with 44–59 remaining, so counters may also be kept per endpoint. Either way the header-driven pacing below applies.
 - A refusal is `HTTP 429 Too Many Requests.` with the text body "The allowed number of requests 60 per 3600 seconds has been exceeded." and `RateLimit-Remaining: 0`; **no `Retry-After` header**. After the first 429, some requests still succeed (other servers).
 
 DoorBoard paces itself from that header (`Sf511Throttle`), with no local hourly count:

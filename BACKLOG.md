@@ -8,7 +8,7 @@ Known issues and small fixes noticed while testing on a real phone. Bigger featu
 - [x] **Board: unused strip under the camera notch.** (Status line now lives there.) Android keeps the app below the notch (a black bar at the top on phones like the A20e). Allow drawing into the cutout and keep the header clear of the notch.
 - [x] **Board: first launch after install shows black for several seconds.** Release build (1.5 MB, R8) starts in about a second on the A20e.
 
-- [ ] **Transit priority right after setup or import.** The "transit first" signal fires while the wizard has no stops, so on the first load after setup/import weather and NWS may go before the 511 requests. Reset the signal when the transit configuration changes.
+- [x] ~~**Transit priority right after setup or import.**~~ Won't fix: everything loads within a second or two anyway. The "transit first" signal fires while the wizard has no stops, so on the first load after setup/import weather and NWS may go before the 511 requests. Reset the signal when the transit configuration changes.
 
 ## To verify
 
