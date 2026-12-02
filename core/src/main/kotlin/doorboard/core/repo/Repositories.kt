@@ -2,6 +2,9 @@ package doorboard.core.repo
 
 import doorboard.core.bart.BartEtd
 import doorboard.core.bart.BartEtdParser
+import doorboard.core.bart.BartColourHistory
+import doorboard.core.bart.BartColourStore
+import doorboard.core.bart.BartColours
 import doorboard.core.net.HttpFetcher
 import doorboard.core.net.HttpRequest
 import doorboard.core.net.HttpResult
@@ -155,12 +158,15 @@ class BartRepository(
     private val clock: Clock,
     private val apiKey: suspend () -> String,
     private val baseUrl: String = "https://api.bart.gov/api/",
+    /** Remembers each destination's usual line colour, for trains BART reports as WHITE. */
+    private val colours: BartColourStore? = null,
 ) {
-    suspend fun peek(station: String): Fetched<BartEtd>? = peekCache(cache, "bart:etd:$station", BartEtdParser::parse)
+    suspend fun peek(station: String): Fetched<BartEtd>? =
+        peekCache(cache, "bart:etd:$station", BartEtdParser::parse)?.let { paint(station, it, record = false) }
 
     suspend fun departures(station: String): Fetched<BartEtd> {
         val key = apiKey().trim()
-        return cachedFetch(
+        val r = cachedFetch(
             cache = cache,
             cacheKey = "bart:etd:$station",
             clock = clock,
@@ -170,5 +176,18 @@ class BartRepository(
             throttle = null,
             parse = BartEtdParser::parse,
         )
+        return paint(station, r, record = r.status == FetchStatus.FRESH)
+    }
+
+    /** Records fresh colours, then repaints WHITE trains from the history (or this response). */
+    private suspend fun paint(station: String, r: Fetched<BartEtd>, record: Boolean): Fetched<BartEtd> {
+        val etd = r.data ?: return r
+        var history = colours?.load() ?: BartColourHistory()
+        if (record && colours != null && r.fetchedAt != null) {
+            history = history.observe(station, etd, r.fetchedAt)
+            colours.save(history)
+        }
+        val painted = BartColours.resolve(etd.estimates) { dir, dest -> history.usualColour(station, dir, dest) }
+        return r.copy(data = etd.copy(estimates = painted))
     }
 }
