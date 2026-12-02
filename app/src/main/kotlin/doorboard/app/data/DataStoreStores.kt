@@ -45,3 +45,12 @@ class DataStoreServiceHours(private val store: DataStore<Preferences>) : Service
         store.edit { it[key] = hours.encode() }
     }
 }
+
+/** The line colours of recent BART trains per station and destination (see BartColourHistory). */
+class DataStoreBartColourStore(private val store: DataStore<Preferences>) : doorboard.core.bart.BartColourStore {
+    private val key = stringPreferencesKey("bart_colour_history")
+    override suspend fun load() = doorboard.core.bart.BartColourHistory.decode(store.data.first()[key])
+    override suspend fun save(history: doorboard.core.bart.BartColourHistory) {
+        store.edit { it[key] = history.encode() }
+    }
+}

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.preferencesDataStore
+import doorboard.app.data.DataStoreBartColourStore
 import doorboard.app.data.DataStoreBodyCache
 import doorboard.app.data.DataStoreThrottleStore
 import doorboard.app.data.DataStoreServiceHours
@@ -42,7 +43,7 @@ class AppContainer(context: Context) {
     val throttle = Sf511Throttle(DataStoreThrottleStore(store), clock)
     private val cache = DataStoreBodyCache(store)
     val transit = TransitRepository(http, throttle, cache, clock, apiKey = { settingsStore.current().sf511Key })
-    val bart = BartRepository(http, cache, clock, apiKey = { settingsStore.current().bartKey })
+    val bart = BartRepository(http, cache, clock, apiKey = { settingsStore.current().bartKey }, colours = DataStoreBartColourStore(store))
     val setup = SetupRepository(http, throttle, cache, clock, transit)
     val weather = WeatherRepository(http, cache, clock)
     val serviceHours = DataStoreServiceHours(store)
