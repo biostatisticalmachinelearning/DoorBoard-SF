@@ -369,6 +369,9 @@ fun Pill(text: String, bg: Color, fg: Color) {
         text,
         style = BoardType.Small.copy(fontWeight = FontWeight.Bold),
         color = fg,
+        // A tag never wraps: squeezed, it would stack its letters ("L A S T").
+        maxLines = 1,
+        softWrap = false,
         modifier = Modifier
             .background(bg, RoundedCornerShape(50))
             .padding(horizontal = 8.dp, vertical = 2.dp),
