@@ -145,11 +145,20 @@ private fun ExpandedLine(line: LineDepartures, now: Instant, zone: ZoneId, use24
             else -> BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val slot = 76.dp
                 val perRow = (maxWidth / slot).toInt().coerceAtLeast(3)
+                // A time with the LAST tag needs two slots; it starts a new row if it doesn't fit.
+                val span = { a: Arrival -> if (a.isLastOfDay) 2 else 1 }
+                val rows = mutableListOf<MutableList<Arrival>>()
+                var used = perRow
+                all.forEach { a ->
+                    if (used + span(a) > perRow) { rows += mutableListOf<Arrival>(); used = 0 }
+                    rows.last() += a
+                    used += span(a)
+                }
                 Column {
-                    all.chunked(perRow).forEach { row ->
+                    rows.forEach { row ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             row.forEach { a ->
-                                Row(Modifier.width(slot)) { ArrivalTime(a, now, ArrivalMath.isCatchable(a, now, walk), muted = muted(a)) }
+                                Row(Modifier.width(slot * span(a))) { ArrivalTime(a, now, ArrivalMath.isCatchable(a, now, walk), muted = muted(a)) }
                             }
                         }
                     }
