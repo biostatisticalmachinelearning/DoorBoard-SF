@@ -11,13 +11,23 @@ import java.time.Instant
  */
 object LastService {
     const val GAP_MINUTES = 90L
-    private val gap: Duration = Duration.ofMinutes(GAP_MINUTES)
+    private val minGap: Duration = Duration.ofMinutes(GAP_MINUTES)
+
+    /** A gap ends service when it's at least three of the line's typical intervals, and at least [GAP_MINUTES]. */
+    private fun gapFor(future: List<doorboard.core.model.Arrival>): Duration {
+        val gaps = future.zipWithNext { a, b -> Duration.between(a.time, b.time) }.filter { !it.isZero }.sorted()
+        // The typical interval excludes the longest gap (which may be the end of service itself).
+        val usual = gaps.dropLast(1)
+        if (usual.isEmpty()) return minGap
+        return maxOf(minGap, usual[(usual.size - 1) / 2].multipliedBy(3))
+    }
 
     fun apply(line: LineDepartures, now: Instant): LineDepartures {
         val sorted = line.arrivals.sortedBy { it.time }
         val departed = sorted.filter { it.time.isBefore(now) }
         val future = sorted.filter { !it.time.isBefore(now) }
         if (future.isEmpty()) return line.copy(arrivals = sorted)
+        val gap = gapFor(future)
 
         if (!future.first().time.isBefore(now.plus(gap))) {
             return line.copy(arrivals = emptyList(), resumesAt = future.first().time)

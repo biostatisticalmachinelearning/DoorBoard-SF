@@ -35,7 +35,45 @@ class SetupViewModel(
     private val bart: BartRepository,
     private val weather: WeatherRepository,
     private val throttle: Sf511Throttle,
+    private val schedules: doorboard.core.repo.ScheduleRepository? = null,
+    private val bartSchedules: doorboard.core.repo.BartScheduleRepository? = null,
+    private val hours: doorboard.core.transit.ServiceHoursStorage? = null,
+    private val clock: java.time.Clock = java.time.Clock.systemUTC(),
 ) : ViewModel() {
+    /** Each agency's timetable: in use, upcoming, and how well it matched the buses that ran. */
+    suspend fun scheduleReports(): List<doorboard.core.schedule.ScheduleReport> {
+        val repo = schedules ?: return emptyList()
+        val s = settings.value ?: return emptyList()
+        val h = hours?.load() ?: doorboard.core.transit.ServiceHours()
+        val today = clock.instant().atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        return s.stops.map { it.agency }.distinct().map { doorboard.core.schedule.ScheduleReport.build(it, repo.all(it), h, today) }
+    }
+
+    /** BART: the stored schedule (date, when fetched) and how often its last trains matched what ran. */
+    suspend fun bartScheduleReport(): Triple<doorboard.core.bart.BartStationSchedule?, Pair<Int, Int>, List<String>>? {
+        val station = settings.value?.bart?.station ?: return null
+        val h = hours?.load() ?: doorboard.core.transit.ServiceHours()
+        var matched = 0
+        var checked = 0
+        val setAside = mutableListOf<String>()
+        h.lines.filterKeys { it.startsWith("BART:${station.uppercase()}:") }.forEach { (key, line) ->
+            val (m, c) = doorboard.core.transit.ServiceHoursLearner.agreement(line, doorboard.core.bart.BartStationSchedule.VERSION)
+            matched += m; checked += c
+            if (!doorboard.core.transit.ServiceHoursLearner.timetableTrusted(line, doorboard.core.bart.BartStationSchedule.VERSION)) setAside += key.substringAfterLast(':')
+        }
+        return Triple(bartSchedules?.latest(station), matched to checked, setAside)
+    }
+
+    /** "Check now": downloads each agency's timetable again (one 511 request each). */
+    suspend fun checkSchedulesNow(): List<doorboard.core.schedule.ScheduleReport> {
+        val repo = schedules ?: return emptyList()
+        val s = settings.value ?: return emptyList()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            for ((agency, group) in s.stops.groupBy { it.agency }) repo.refreshIfNeeded(agency, group.map { it.stopCode }.toSet(), force = true)
+        }
+        return scheduleReports()
+    }
+
     /** 511's RateLimit-Remaining from the last few responses, the refresh interval, and any pause. */
     suspend fun throttleSnapshot(): ThrottleSnapshot = throttle.snapshot()
 

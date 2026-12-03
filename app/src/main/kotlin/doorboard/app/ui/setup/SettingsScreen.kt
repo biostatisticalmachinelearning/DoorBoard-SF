@@ -104,6 +104,7 @@ fun SettingsScreen(vm: SetupViewModel, onClose: () -> Unit) {
         }
         item { SectionTitle("Stops"); StopsEditor(vm, s.stops) }
         item { SectionTitle("BART"); BartEditor(vm, s.bart) }
+        if (s.stops.isNotEmpty() || s.bart != null) item { SectionTitle("Schedules"); SchedulesSection(vm) }
         item { SectionTitle("Weather location"); LocationEditor(vm, s.location) }
         item {
             SectionTitle("Display")
@@ -168,4 +169,55 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         Text(label, color = BoardColors.TextPrimary, fontSize = 16.sp, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
     }
+}
+
+
+/** Which timetable each agency uses, when it was checked, and how often it matched what actually ran. */
+@Composable
+private fun SchedulesSection(vm: SetupViewModel) {
+    var reports by remember { mutableStateOf<List<doorboard.core.schedule.ScheduleReport>?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { reports = vm.scheduleReports() }
+    val date = { ymd: Int -> java.time.LocalDate.of(ymd / 10000, ymd / 100 % 100, ymd % 100).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) }
+    val ago = { millis: Long ->
+        val m = java.time.Duration.ofMillis(System.currentTimeMillis() - millis).toMinutes()
+        when { m < 60 -> "${m.coerceAtLeast(1)} min ago"; m < 48 * 60 -> "${m / 60} h ago"; else -> "${m / 1440} days ago" }
+    }
+    reports?.forEach { r ->
+        val name = if (r.agency == "SF") "Muni" else r.agency
+        val c = r.current
+        Text(name, color = BoardColors.TextPrimary, fontWeight = FontWeight.Bold)
+        Hint(
+            if (c == null) "No timetable covers today yet" + (r.upcoming?.let { ", the next one starts ${date(it.feedStart)}" } ?: "") +
+                ". Until then, last buses come from the live feed and what the board has learned."
+            else "Timetable valid ${date(c.feedStart)} – ${date(c.feedEnd)} (version ${c.feedVersion}), checked ${ago(c.fetchedAtMillis)}." +
+                (r.upcoming?.let { " Next one from ${date(it.feedStart)}." } ?: ""),
+        )
+        if (c != null) {
+            Hint(
+                if (r.checked == 0) "Not yet compared with the buses that ran."
+                else "Its last buses matched what ran on ${r.matched} of ${r.checked} checked nights.",
+            )
+            if (r.setAside.isNotEmpty()) {
+                Hint("Set aside for ${r.setAside.joinToString(", ")}: it disagreed with what ran twice in a row, so these use what the board learned, and a newer timetable is looked for daily.")
+            }
+        }
+    }
+    var bart by remember { mutableStateOf<Triple<doorboard.core.bart.BartStationSchedule?, Pair<Int, Int>, List<String>>?>(null) }
+    LaunchedEffect(Unit) { bart = vm.bartScheduleReport() }
+    bart?.let { (sched, agreement, setAside) ->
+        Text("BART", color = BoardColors.TextPrimary, fontWeight = FontWeight.Bold)
+        Hint(
+            if (sched == null) "Today's schedule downloads automatically from BART the next time the board is open."
+            else "Schedule for ${java.time.LocalDate.parse(sched.date).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM"))} (fetched ${ago(sched.fetchedAtMillis)}); a new one is fetched each day, so BART's changes are picked up automatically.",
+        )
+        Hint(if (agreement.second == 0) "Not yet compared with the trains that ran." else "Its last trains matched what ran on ${agreement.first} of ${agreement.second} checked nights.")
+        if (setAside.isNotEmpty()) Hint("Set aside for ${setAside.size} line(s) that disagreed twice in a row; those use what the board learned.")
+    }
+    OutlinedButton(
+        enabled = !checking,
+        onClick = { scope.launch { checking = true; reports = vm.checkSchedulesNow(); checking = false } },
+    ) { Text(if (checking) "Checking…" else "Check now") }
+    Hint("Timetables (about 9 MB for Muni) download automatically about weekly, sooner when one ends or disagrees with what ran.")
 }

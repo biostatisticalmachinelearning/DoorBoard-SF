@@ -18,6 +18,9 @@ import doorboard.core.repo.SetupRepository
 import doorboard.core.repo.TransitRepository
 import doorboard.core.repo.TripUpdatesRepository
 import doorboard.core.repo.WeatherRepository
+import doorboard.core.repo.ScheduleRepository
+import doorboard.core.net.OkHttpStreamFetcher
+import doorboard.app.data.FileScheduleStorage
 import okhttp3.OkHttpClient
 import java.time.Clock
 import java.util.concurrent.TimeUnit
@@ -48,8 +51,26 @@ class AppContainer(context: Context) {
     val weather = WeatherRepository(http, cache, clock)
     val serviceHours = DataStoreServiceHours(store)
     val environment = EnvironmentRepository(http, cache, clock)
-    /** Full trip-updates feed, only when a card is expanded; kept in memory, never on disk. */
+    /** Full trip-updates feed: last on each refresh (quota allowing) and when a card is expanded; in memory only. */
     val tripUpdates = TripUpdatesRepository(http, throttle, clock, apiKey = { settingsStore.current().sf511Key })
+
+    /** Each agency's published timetable (~9 MB download about weekly), cut to the user's stops. */
+    val schedules = ScheduleRepository(
+        OkHttpStreamFetcher(
+            okHttp.newBuilder().readTimeout(30, TimeUnit.SECONDS).callTimeout(120, TimeUnit.SECONDS).build(),
+            { source, message -> Log.i(NET_TAG, "$source $message") },
+        ),
+        throttle, clock, apiKey = { settingsStore.current().sf511Key },
+        storage = FileScheduleStorage(context.applicationContext.filesDir),
+        zone = java.time.ZoneId.systemDefault(),
+    )
+
+    /** Today's BART schedule for the station (two small BART requests a day). */
+    val bartSchedules = doorboard.core.repo.BartScheduleRepository(
+        http, clock, apiKey = { settingsStore.current().bartKey },
+        storage = doorboard.app.data.FileBartScheduleStorage(context.applicationContext.filesDir),
+        zone = java.time.ZoneId.of("America/Los_Angeles"),
+    )
     val alerts = AlertsRepository(http, throttle, cache, clock, sf511Key = { settingsStore.current().sf511Key }, bartKey = { settingsStore.current().bartKey })
 
     companion object {

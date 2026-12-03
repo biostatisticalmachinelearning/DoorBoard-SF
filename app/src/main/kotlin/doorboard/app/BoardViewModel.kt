@@ -24,12 +24,15 @@ import doorboard.core.model.UnitSystem
 import doorboard.core.settings.WeatherLocation
 import doorboard.core.settings.Settings
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import doorboard.core.sf511.StopPrediction
+import doorboard.core.transit.BartCardBuilder
 import doorboard.core.transit.InMemoryServiceHoursStorage
 import doorboard.core.transit.ServiceHours
 import doorboard.core.transit.ServiceHoursLearner
@@ -79,6 +82,8 @@ class BoardViewModel(
     private val hoursStore: ServiceHoursStorage = InMemoryServiceHoursStorage(),
     private val environment: EnvironmentRepository? = null,
     private val tripUpdates: TripUpdatesRepository? = null,
+    private val schedules: doorboard.core.repo.ScheduleRepository? = null,
+    private val bartSchedules: doorboard.core.repo.BartScheduleRepository? = null,
 ) : ViewModel() {
     private val _moreTimes = MutableStateFlow<MoreTimesState?>(null)
 
@@ -126,6 +131,7 @@ class BoardViewModel(
                     fetchedAt = listOfNotNull(fetchedAt, r.fetchedAt).minOrNull()
                 }
             }
+            if (byStop.isNotEmpty()) learnFromMoreTimes(stops, byStop)
             if (_moreTimes.value?.cardId != cardId) return@launch
             _moreTimes.value = if (byStop.isEmpty() && saved.isNotEmpty()) {
                 MoreTimesState(cardId, loading = false, byStop = saved, problem = problem, fetchedAt = savedAt)
@@ -249,6 +255,114 @@ class BoardViewModel(
      * Records what a fresh fetch showed for each line at this stop, so the board learns last and
      * first trips. Lines: the ones chosen, or (for "all lines") every line seen there before or now.
      */
+    /** Timetables already on the phone, so the board can use them from the first frame. */
+    private suspend fun loadSchedules(s: Settings) {
+        s.bart?.let { b -> bartSchedules?.current(b.station)?.let { sch -> inputs.update { it.copy(bartSchedule = sch) } } }
+        val repo = schedules ?: return
+        for (agency in s.stops.map { it.agency }.distinct()) {
+            val list = repo.all(agency)
+            if (list.isNotEmpty()) inputs.update { it.copy(schedules = it.schedules + (agency to list)) }
+        }
+    }
+
+    /**
+     * After each refresh: 511's full trip-updates feed (one request, ~300 KB), whose 2–3 hours of
+     * predictions show when a line's last bus is coming, then the timetable when it's due. Skipped
+     * while 511 reports few requests left, so the stop cards keep their usual pace. Parsing runs off
+     * the main thread.
+     */
+    private suspend fun deepRefresh(s: Settings) {
+        if (s.demoMode) return
+        // BART's schedule: once per service day, from BART's own API (no 511 quota).
+        s.bart?.let { b -> bartSchedules?.refreshIfNeeded(b.station)?.let { sch -> inputs.update { it.copy(bartSchedule = sch) } } }
+        if (s.stops.isEmpty()) return
+        if (throttle.pausedFor() != null || throttle.refreshInterval().toMillis() > TRANSIT_REFRESH_MS) return
+        withContext(Dispatchers.Default) {
+            for ((agency, group) in s.stops.groupBy { it.agency }) {
+                val codes = group.map { it.stopCode }.toSet()
+                tripUpdates?.let { repo ->
+                    val r = repo.forStops(agency, codes)
+                    val reach = repo.lastReach
+                    if (r.status == FetchStatus.FRESH && r.data != null && reach != null) learnDeep(group, r.data!!, reach)
+                }
+                schedules?.let { repo ->
+                    // A line whose buses disagreed with the timetable twice running: look for a new one (daily).
+                    val today = clock.instant().atZone(zone()).toLocalDate()
+                    val version = inputs.value.schedules[agency].orEmpty().firstOrNull { it.covers(today) }?.feedVersion
+                    val suspect = version != null && inputs.value.serviceHours.lines
+                        .filterKeys { it.startsWith("$agency:") }.values
+                        .any { !ServiceHoursLearner.timetableTrusted(it, version) }
+                    val list = repo.refreshIfNeeded(agency, codes, suspect = suspect)
+                    if (list.isNotEmpty()) inputs.update { it.copy(schedules = it.schedules + (agency to list)) }
+                }
+            }
+        }
+    }
+
+    /**
+     * BART's live departures reach about an hour ahead for every destination, so they play the deep
+     * feed's part: each row's trains, the furthest train at the station as the reach, and today's
+     * BART schedule to check against.
+     */
+    private suspend fun learnBart(config: doorboard.core.model.BartConfig, etd: BartEtd, fetchedAt: java.time.Instant) = hoursLock.withLock {
+        val now = clock.instant()
+        val times = etd.estimates.associateWith { fetchedAt.plusSeconds(it.minutes * 60L) }
+        val reach = times.values.maxOrNull() ?: return@withLock
+        var hours = hoursStore.load()
+        val schedule = inputs.value.bartSchedule
+        for ((lineId, ests) in etd.estimates.groupBy { BartCardBuilder.lineIdOf(it) }) {
+            val e = ests.first()
+            hours = ServiceHoursLearner.observeDeep(
+                hours, ServiceHours.key("BART", config.station, lineId), ests.mapNotNull { times[it] }, reach, now, zone(),
+                scheduled = schedule?.state(e.platform, e.hexColor, e.destination, now),
+            )
+        }
+        hoursStore.save(hours)
+        inputs.update { it.copy(serviceHours = hours) }
+    }
+
+    private suspend fun learnDeep(stops: List<StopConfig>, times: List<TripStopTime>, reach: java.time.Instant) = hoursLock.withLock {
+        val now = clock.instant()
+        var hours = hoursStore.load()
+        val today = now.atZone(zone()).toLocalDate()
+        for (stop in stops) {
+            val here = times.filter { it.stopId == stop.stopCode }
+            val prefix = ServiceHours.key(stop.agency, stop.stopCode, "")
+            val lines = stop.lines.ifEmpty {
+                (here.map { it.routeId } + hours.lines.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }).map { it.uppercase() }.distinct()
+            }
+            val schedule = inputs.value.schedules[stop.agency].orEmpty().firstOrNull { it.covers(today) }
+            for (line in lines) {
+                val lineTimes = here.filter { it.routeId.equals(line, ignoreCase = true) }.map { it.time }
+                hours = ServiceHoursLearner.observeDeep(
+                    hours, ServiceHours.key(stop.agency, stop.stopCode, line), lineTimes, reach, now, zone(),
+                    scheduled = schedule?.state(stop.stopCode, line, now, zone()),
+                )
+            }
+        }
+        hoursStore.save(hours)
+        inputs.update { it.copy(serviceHours = hours) }
+    }
+
+    /**
+     * The expanded card's extra times are fresh evidence that buses are still running: a learned
+     * last trip earlier than any of them is wrong. They never count as a line being empty.
+     */
+    private suspend fun learnFromMoreTimes(stops: List<StopConfig>, byStop: Map<String, List<TripStopTime>>) = hoursLock.withLock {
+        val now = clock.instant()
+        var hours = hoursStore.load()
+        for (stop in stops) {
+            byStop[stop.id].orEmpty()
+                .filter { stop.lines.isEmpty() || stop.lines.any { l -> l.equals(it.routeId, ignoreCase = true) } }
+                .groupBy { it.routeId.uppercase() }
+                .forEach { (line, times) ->
+                    hours = ServiceHoursLearner.observe(hours, ServiceHours.key(stop.agency, stop.stopCode, line), times.map { it.time }, now, zone(), arrivalsOnly = true)
+                }
+        }
+        hoursStore.save(hours)
+        inputs.update { it.copy(serviceHours = hours) }
+    }
+
     private suspend fun learnHours(stop: StopConfig, predictions: List<StopPrediction>) = hoursLock.withLock {
         val now = clock.instant()
         var hours = hoursStore.load()
@@ -292,9 +406,14 @@ class BoardViewModel(
         }
     }
 
-    private suspend fun transitLoop(s: Settings, transitReady: CompletableDeferred<Unit>) {
+    private suspend fun transitLoop(s: Settings, transitReady: CompletableDeferred<Unit>) = coroutineScope {
+        loadSchedules(s)
+        var deep: kotlinx.coroutines.Job? = null
         while (true) {
             refreshWithRetry(s, onFirstPass = { transitReady.complete(Unit) })
+            // After the quick cards, alongside the loop so it never delays them: the deep feed and
+            // (about weekly) the timetable. Skipped while the previous one is still running.
+            if (deep?.isActive != true) deep = launch { deepRefresh(s) }
             // Every minute normally; slower when 511 reports few requests left (see Sf511Throttle).
             delay(throttle.refreshInterval().toMillis())
         }
@@ -332,6 +451,7 @@ class BoardViewModel(
                 delay(s.stops.size * STAGGER_MS)
                 val r: Fetched<BartEtd> = bart.departures(config.station)
                 inputs.update { it.copy(bart = r) }
+                if (r.status == FetchStatus.FRESH) r.data?.let { etd -> r.fetchedAt?.let { learnBart(config, etd, it) } }
                 tick.value = clock.instant()
                 r.isOffline()
             }

@@ -41,6 +41,10 @@ data class BoardInputs(
     val serviceHours: ServiceHours = ServiceHours(),
     val nwsAlerts: Fetched<List<NwsAlert>>? = null,
     val airQuality: Fetched<AirQuality>? = null,
+    /** Today's BART schedule for the configured station. */
+    val bartSchedule: doorboard.core.bart.BartStationSchedule? = null,
+    /** Published timetables per agency id, cut to the user's stops (current and upcoming). */
+    val schedules: Map<String, List<doorboard.core.schedule.StopSchedule>> = emptyMap(),
 )
 
 /** Pure: settings + latest fetch results + time → what the board shows. */
@@ -84,7 +88,12 @@ object BoardAssembler {
             val f = inputs.stops[config.id]
             val card = StopCardBuilder.build(
                 config, f?.data.orEmpty(), f?.fetchedAt, now, isStale = stale(f),
-                hours = { line -> ServiceHoursLearner.status(inputs.serviceHours, ServiceHours.key(config.agency, config.stopCode, line), now, zone) },
+                hours = { line ->
+                    val scheduled = inputs.schedules[config.agency].orEmpty()
+                        .firstOrNull { it.covers(now.atZone(zone).toLocalDate()) }
+                        ?.state(config.stopCode, line, now, zone)
+                    ServiceHoursLearner.status(inputs.serviceHours, ServiceHours.key(config.agency, config.stopCode, line), now, zone, scheduled)
+                },
                 zone = zone,
             )
             val withNotice = if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
@@ -93,7 +102,16 @@ object BoardAssembler {
         }
         val bartCard: TransitCard? = settings.bart?.let { config ->
             val f = inputs.bart
-            val card = BartCardBuilder.build(config, f?.data, f?.fetchedAt, now, isStale = stale(f))
+            val estimates = f?.data?.estimates.orEmpty()
+            val card = BartCardBuilder.build(
+                config, f?.data, f?.fetchedAt, now, isStale = stale(f), zone = zone,
+                hours = { lineId ->
+                    // lineId is "<destination abbreviation>:<colour>"; the live estimates give its platform and name.
+                    val est = estimates.firstOrNull { BartCardBuilder.lineIdOf(it) == lineId }
+                    val scheduled = est?.let { inputs.bartSchedule?.state(it.platform, it.hexColor, it.destination, now) }
+                    ServiceHoursLearner.status(inputs.serviceHours, ServiceHours.key("BART", config.station, lineId), now, zone, scheduled)
+                },
+            )
             val withNotice = if (f?.data == null) card.copy(notice = noDataNotice(f)) else card
             val alerts = if (settings.transitAlerts) BartAdvisories.forCard(inputs.bartAdvisories?.data.orEmpty(), config) else emptyList()
             withNotice.copy(alerts = alerts, compactBart = settings.compactBart)

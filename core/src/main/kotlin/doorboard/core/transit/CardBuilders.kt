@@ -94,12 +94,18 @@ private fun nextOccurrence(t: java.time.LocalTime, now: Instant, zone: ZoneId): 
 object BartCardBuilder {
     private val directions = listOf("North", "South")
 
+    /** The id of the departure row a BART estimate belongs to: destination and line colour. */
+    fun lineIdOf(e: doorboard.core.bart.BartEstimate) = listOfNotNull(e.abbreviation.ifBlank { e.destination }, e.hexColor?.lowercase()).joinToString(":")
+
     fun build(
         config: BartConfig,
         etd: BartEtd?,
         fetchedAt: Instant?,
         now: Instant,
         isStale: Boolean = false,
+        /** What's known about each row's last train (keyed by [lineIdOf]). */
+        hours: (lineId: String) -> LineHours? = { null },
+        zone: ZoneId = ZoneId.systemDefault(),
     ): TransitCard {
         val base = fetchedAt ?: now
         val estimates = etd?.estimates.orEmpty()
@@ -120,6 +126,7 @@ object BartCardBuilder {
                 }
                 .map { it.copy(arrivals = ArrivalMath.upcoming(it.arrivals, now, max = Int.MAX_VALUE)) }
                 .filter { it.arrivals.isNotEmpty() }
+                .map { withLearnedHours(it, hours(it.lineId), now, zone) }
                 .sortedBy { it.arrivals.first().time }
             DepartureGroup(dir, lines)
         }

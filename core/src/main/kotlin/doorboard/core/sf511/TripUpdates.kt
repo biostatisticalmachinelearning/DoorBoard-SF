@@ -27,24 +27,37 @@ data class TripStopTime(
  * counts as live only when the feed reports a non-zero delay for it.
  */
 object TripUpdatesParser {
-    fun parseForStops(body: String, stopIds: Set<String>): List<TripStopTime> {
+    fun parseForStops(body: String, stopIds: Set<String>): List<TripStopTime> = parse(body, stopIds).times
+
+    /**
+     * The stop times at [stopIds], plus the feed's [TripUpdatesView.reach]: the lower median of each
+     * line's furthest predicted time, i.e. how far ahead a line's trips typically appear.
+     */
+    fun parse(body: String, stopIds: Set<String>): TripUpdatesView {
         val root = parseTree(body) as? JsonObject ?: throw ParseException("not an object")
         if (root["Entities"] == null && root["entity"] == null) throw ParseException("no entities")
         val entities = root.listAt("Entities").ifEmpty { root.listAt("entity") }
-        return entities.flatMap { e ->
+        val furthest = mutableMapOf<String, Long>()
+        val times = entities.flatMap { e ->
             val tu = e.obj("TripUpdate") ?: return@flatMap emptyList()
             val route = tu.obj("Trip").str("RouteId") ?: return@flatMap emptyList()
             tu.listAt("StopTimeUpdates").mapNotNull { s ->
+                val event = s.obj("Arrival") ?: s.obj("Departure") ?: return@mapNotNull null
+                val seconds = event.str("Time")?.toLongOrNull() ?: return@mapNotNull null
+                furthest[route] = maxOf(furthest[route] ?: 0L, seconds)
                 val stop = s.str("StopId") ?: return@mapNotNull null
                 if (stop !in stopIds) return@mapNotNull null
-                val event = s.obj("Arrival") ?: s.obj("Departure") ?: return@mapNotNull null
-                val time = event.str("Time")?.toLongOrNull()?.let(Instant::ofEpochSecond) ?: return@mapNotNull null
                 val delay = event.str("Delay")?.toLongOrNull() ?: 0L
-                TripStopTime(route, stop, time, live = delay != 0L)
+                TripStopTime(route, stop, Instant.ofEpochSecond(seconds), live = delay != 0L)
             }
         }
+        val reach = furthest.values.sorted().let { if (it.isEmpty()) null else Instant.ofEpochSecond(it[(it.size - 1) / 2]) }
+        return TripUpdatesView(times, reach)
     }
 }
+
+/** What one trip-updates feed showed for the user's stops, and how far ahead its lines reach. */
+data class TripUpdatesView(val times: List<TripStopTime>, val reach: Instant?)
 
 object MoreTimes {
     /** Times within this of a stop-endpoint arrival are the same trip. */
@@ -65,6 +78,8 @@ object MoreTimes {
             .filter { it.routeId.equals(line.lineId, ignoreCase = true) && !it.time.isBefore(cutoff) && !it.time.isAfter(until) }
             .filter { t -> own.none { Duration.between(it.time, t.time).abs() <= SAME_TRIP } }
             .map { Arrival(it.time, if (it.live) TimeSource.LIVE else TimeSource.SCHEDULED) }
-        return (own + more).sortedBy { it.time }.distinctBy { it.time }
+        val all = (own + more).sortedBy { it.time }.distinctBy { it.time }
+        // A LAST tag can't stand with a later time for the line in the list.
+        return all.mapIndexed { i, a -> if (a.isLastOfDay && i < all.lastIndex) a.copy(isLastOfDay = false) else a }
     }
 }
