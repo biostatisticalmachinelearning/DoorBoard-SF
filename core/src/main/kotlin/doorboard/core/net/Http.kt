@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
+import java.io.InputStream
 import java.time.Clock
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -85,6 +86,45 @@ class OkHttpFetcher(
             is HttpResult.NetworkError -> "network error ${result.message}"
         }
         log.log(request.source, "$outcome at ${timeFormat.format(clock.instant())}")
+        result
+    }
+}
+
+/** The outcome of a streamed download: the value [StreamFetcher.stream]'s reader produced, or why not. */
+sealed interface StreamResult<out T> {
+    data class Ok<T>(val code: Int, val value: T, val rateLimitRemaining: Int? = null) : StreamResult<T>
+    data class HttpError(val code: Int, val rateLimitRemaining: Int? = null) : StreamResult<Nothing>
+    data class NetworkError(val message: String) : StreamResult<Nothing>
+}
+
+/** Downloads a (possibly large, binary) body and hands it to [read] as a stream, never as one string. */
+interface StreamFetcher {
+    suspend fun <T> stream(request: HttpRequest, read: (InputStream) -> T): StreamResult<T>
+}
+
+/** OkHttp-backed streaming download, on [dispatcher]. Cancelling the coroutine cancels the call. */
+class OkHttpStreamFetcher(
+    private val client: OkHttpClient,
+    private val log: NetLog,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : StreamFetcher {
+    override suspend fun <T> stream(request: HttpRequest, read: (InputStream) -> T): StreamResult<T> = withContext(dispatcher) {
+        val call = client.newCall(Request.Builder().url(request.url).apply { request.headers.forEach { (k, v) -> header(k, v) } }.build())
+        coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) call.cancel() }
+        val result: StreamResult<T> = try {
+            call.execute().use { r ->
+                val remaining = r.header("RateLimit-Remaining")?.trim()?.toIntOrNull()
+                if (r.isSuccessful) StreamResult.Ok(r.code, read(r.body!!.byteStream()), remaining)
+                else StreamResult.HttpError(r.code, remaining)
+            }
+        } catch (e: IOException) {
+            StreamResult.NetworkError(e.javaClass.simpleName)
+        }
+        log.log(request.source, when (result) {
+            is StreamResult.Ok -> "HTTP ${result.code} streamed" + (result.rateLimitRemaining?.let { " remaining $it" } ?: "")
+            is StreamResult.HttpError -> "HTTP ${result.code}"
+            is StreamResult.NetworkError -> "network error ${result.message}"
+        })
         result
     }
 }
