@@ -49,4 +49,11 @@ class LastServiceTest {
         val result = LastService.apply(l, now)
         assertEquals(now.plusSeconds(400 * 60L), result.resumesAt)
     }
+
+    @Test fun `on a line with long intervals, a 100-minute gap is just the next bus`() {
+        // Buses every 45 min, then 100 min: under three typical intervals, so not the end of service.
+        val r = LastService.apply(line(5, 50, 95, 195), now)
+        assertTrue(r.arrivals.none { it.isLastOfDay })
+        assertEquals(4, r.arrivals.size)
+    }
 }

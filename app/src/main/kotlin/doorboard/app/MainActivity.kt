@@ -55,10 +55,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             DoorBoardTheme {
                 val boardVm: BoardViewModel = viewModel(factory = viewModelFactory {
-                    initializer { BoardViewModel(c.settingsStore.settings, c.transit, c.bart, c.throttle, c.weather, c.alerts, c.clock, hoursStore = c.serviceHours, environment = c.environment, tripUpdates = c.tripUpdates) }
+                    initializer { BoardViewModel(c.settingsStore.settings, c.transit, c.bart, c.throttle, c.weather, c.alerts, c.clock, hoursStore = c.serviceHours, environment = c.environment, tripUpdates = c.tripUpdates, schedules = c.schedules, bartSchedules = c.bartSchedules) }
                 })
                 val setupVm: SetupViewModel = viewModel(factory = viewModelFactory {
-                    initializer { SetupViewModel(c.settingsStore, c.setup, c.transit, c.bart, c.weather, c.throttle) }
+                    initializer { SetupViewModel(c.settingsStore, c.setup, c.transit, c.bart, c.weather, c.throttle, schedules = c.schedules, bartSchedules = c.bartSchedules, hours = c.serviceHours, clock = c.clock) }
                 })
                 val settings by boardVm.settings.collectAsStateWithLifecycle()
                 val state by boardVm.state.collectAsStateWithLifecycle()

@@ -64,4 +64,24 @@ class TripUpdatesTest {
         val line = LineDepartures("F", "F", "Wharf", arrivals = listOf(Arrival(at(5), TimeSource.LIVE)))
         assertEquals(line.arrivals, MoreTimes.merge(line, emptyList(), feedTime))
     }
+
+    @Test fun `a LAST tag is dropped when a later time for the line is known`() {
+        val now = java.time.Instant.parse("2026-12-03T01:00:00Z")
+        val own = listOf(
+            doorboard.core.model.Arrival(now.plusSeconds(16 * 60), doorboard.core.model.TimeSource.LIVE),
+            doorboard.core.model.Arrival(now.plusSeconds(43 * 60), doorboard.core.model.TimeSource.LIVE, isLastOfDay = true),
+        )
+        val line = doorboard.core.model.LineDepartures(lineId = "12", lineName = "12", destination = "Jackson + Van Ness", arrivals = own)
+        val merged = MoreTimes.merge(line, listOf(TripStopTime("12", "40001", now.plusSeconds(63 * 60), live = true)), now)
+        assertEquals(3, merged.size)
+        assertTrue(merged.none { it.isLastOfDay })
+        // With nothing later, the tag stays.
+        assertTrue(MoreTimes.merge(line, emptyList(), now).last().isLastOfDay)
+    }
+
+    @Test fun `reports how far ahead the feed's lines typically reach`() {
+        val view = TripUpdatesParser.parse(Fixtures.read("sf511/tripupdates_trimmed.json"), setOf("15643"))
+        assertEquals(Instant.ofEpochSecond(1796160324), view.reach) // lower median of each line's furthest time
+        assertEquals(TripUpdatesParser.parseForStops(Fixtures.read("sf511/tripupdates_trimmed.json"), setOf("15643")), view.times)
+    }
 }

@@ -14,9 +14,9 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * 511's full trip-updates feed, fetched only when someone expands a card (one 511 request), kept
- * in memory for a minute. It's too big (~3.7 MB) for the board's every-minute refresh or for
- * DataStore, so it's never written to disk.
+ * 511's full trip-updates feed (one 511 request, ~300 KB compressed / ~3.7 MB of JSON): fetched last
+ * on each board refresh when 511's quota allows, and when a card is expanded; kept in memory for a
+ * minute, never written to disk.
  */
 class TripUpdatesRepository(
     private val http: HttpFetcher,
@@ -25,6 +25,10 @@ class TripUpdatesRepository(
     private val apiKey: suspend () -> String?,
 ) {
     private data class Cached(val agency: String, val body: String, val at: Instant)
+
+    /** How far ahead the last parsed feed's lines reached (see [TripUpdatesParser.parse]). */
+    @Volatile var lastReach: Instant? = null
+        private set
 
     private val mutex = Mutex()
     private var cached: Cached? = null
@@ -60,14 +64,16 @@ class TripUpdatesRepository(
     }
 
     private fun parse(body: String, stops: Set<String>, at: Instant, status: FetchStatus): Fetched<List<TripStopTime>> = try {
-        Fetched(TripUpdatesParser.parseForStops(body, stops), at, status)
+        val view = TripUpdatesParser.parse(body, stops)
+        lastReach = view.reach
+        Fetched(view.times, at, status)
     } catch (e: ParseException) {
         Fetched(null, null, FetchStatus.FAILED)
     }
 
     companion object {
-        /** Re-fetch after this. */
-        val FRESH_FOR: Duration = Duration.ofMinutes(1)
+        /** Re-fetch after this: under the board's one-minute refresh, so each refresh gets a fresh feed. */
+        val FRESH_FOR: Duration = Duration.ofSeconds(45)
 
         /** Show a saved feed up to this old while a fresh one loads. */
         val SHOW_STALE_FOR: Duration = Duration.ofMinutes(5)
