@@ -7,6 +7,10 @@ import doorboard.core.net.ParseException
 import doorboard.core.ratelimit.Sf511Throttle
 import doorboard.core.sf511.TripStopTime
 import doorboard.core.sf511.TripUpdatesParser
+import doorboard.core.sf511.TripUpdatesView
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Clock
@@ -23,26 +27,38 @@ class TripUpdatesRepository(
     private val throttle: Sf511Throttle,
     private val clock: Clock,
     private val apiKey: suspend () -> String?,
+    /** Reading the ~3.7 MB feed takes ~2 s on a slow phone: never on the main thread. */
+    private val parseOn: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    private data class Cached(val agency: String, val body: String, val at: Instant)
+    /** The last feed, and what was read from it (for [parsedFor] stops). */
+    private data class Cached(val agency: String, val body: String, val at: Instant, val parsedFor: Set<String>, val view: TripUpdatesView)
+
+    @Volatile private var cached: Cached? = null
+
+    /** One download at a time. Readers ([peek]) never wait for it. */
+    private val download = Mutex()
 
     /** How far ahead the last parsed feed's lines reached (see [TripUpdatesParser.parse]). */
     @Volatile var lastReach: Instant? = null
         private set
 
-    private val mutex = Mutex()
-    private var cached: Cached? = null
+    /** How many times the feed has been read (for tests: a card should reuse what's been read). */
+    @Volatile var parses = 0
+        private set
 
-    /** The last feed if it's at most [SHOW_STALE_FOR] old, without a request, so a card can fill in at once. */
-    suspend fun peek(agency: String, stopIds: Set<String>): Fetched<List<TripStopTime>>? = mutex.withLock {
-        val c = cached?.takeIf { it.agency == agency && Duration.between(it.at, clock.instant()) <= SHOW_STALE_FOR } ?: return@withLock null
-        parse(c.body, stopIds, c.at, FetchStatus.CACHED_RECENT).takeIf { it.data != null }
+    /**
+     * The last feed if it's at most [SHOW_STALE_FOR] old, without a request and without waiting for a
+     * download in progress, so an expanded card fills in at once.
+     */
+    suspend fun peek(agency: String, stopIds: Set<String>): Fetched<List<TripStopTime>>? {
+        val c = cached?.takeIf { it.agency == agency && Duration.between(it.at, clock.instant()) <= SHOW_STALE_FOR } ?: return null
+        return fromCache(c, stopIds, FetchStatus.CACHED_RECENT).takeIf { it.data != null }
     }
 
-    suspend fun forStops(agency: String, stopIds: Set<String>): Fetched<List<TripStopTime>> = mutex.withLock {
+    suspend fun forStops(agency: String, stopIds: Set<String>): Fetched<List<TripStopTime>> = download.withLock {
         val now = clock.instant()
         cached?.takeIf { it.agency == agency && Duration.between(it.at, now) < FRESH_FOR }?.let { c ->
-            return@withLock parse(c.body, stopIds, c.at, FetchStatus.CACHED_RECENT)
+            return@withLock fromCache(c, stopIds, FetchStatus.CACHED_RECENT)
         }
         val key = apiKey()?.trim().orEmpty()
         if (key.isEmpty()) return@withLock Fetched(null, null, FetchStatus.NO_KEY)
@@ -51,8 +67,9 @@ class TripUpdatesRepository(
         when (val r = http.get(HttpRequest(url, "511-trips"))) {
             is HttpResult.Ok -> {
                 throttle.onResponse(r.code, r.rateLimitRemaining)
-                cached = Cached(agency, r.body, now)
-                parse(r.body, stopIds, now, FetchStatus.FRESH)
+                val view = parse(r.body, stopIds) ?: return@withLock Fetched(null, null, FetchStatus.FAILED)
+                cached = Cached(agency, r.body, now, stopIds, view)
+                Fetched(view.times, now, FetchStatus.FRESH)
             }
             is HttpResult.HttpError -> {
                 throttle.onResponse(r.code, r.rateLimitRemaining)
@@ -63,12 +80,22 @@ class TripUpdatesRepository(
         }
     }
 
-    private fun parse(body: String, stops: Set<String>, at: Instant, status: FetchStatus): Fetched<List<TripStopTime>> = try {
-        val view = TripUpdatesParser.parse(body, stops)
-        lastReach = view.reach
-        Fetched(view.times, at, status)
-    } catch (e: ParseException) {
-        Fetched(null, null, FetchStatus.FAILED)
+    /** [stopIds]' times from the cached feed: no new read when they were already read for. */
+    private suspend fun fromCache(c: Cached, stopIds: Set<String>, status: FetchStatus): Fetched<List<TripStopTime>> {
+        if (c.parsedFor.containsAll(stopIds)) return Fetched(c.view.times.filter { it.stopId in stopIds }, c.at, status)
+        val wanted = c.parsedFor + stopIds
+        val view = parse(c.body, wanted) ?: return Fetched(null, null, FetchStatus.FAILED)
+        if (cached === c) cached = c.copy(parsedFor = wanted, view = view)
+        return Fetched(view.times.filter { it.stopId in stopIds }, c.at, status)
+    }
+
+    private suspend fun parse(body: String, stops: Set<String>): TripUpdatesView? = withContext(parseOn) {
+        parses++
+        try {
+            TripUpdatesParser.parse(body, stops).also { lastReach = it.reach }
+        } catch (e: ParseException) {
+            null
+        }
     }
 
     companion object {

@@ -138,7 +138,7 @@ private fun ExpandedLine(line: LineDepartures, now: Instant, zone: ZoneId, use24
         val all = ArrivalMath.upcoming(line.arrivals, now, max = Int.MAX_VALUE)
         when {
             all.isEmpty() && line.ended -> Text(
-                "No more tonight" + (line.resumesAt?.let { " · first ~${formatClock(it, zone, use24h)}" } ?: ""),
+                endedText(line.resumesAt, zone, use24h),
                 style = BoardType.Label, color = BoardColors.TextMuted,
             )
             all.isEmpty() -> Text("No predictions", style = BoardType.Label, color = BoardColors.TextMuted)

@@ -5,6 +5,7 @@ import doorboard.core.TestClock
 import doorboard.core.net.HttpResult
 import doorboard.core.ratelimit.InMemoryThrottleStore
 import doorboard.core.ratelimit.Sf511Throttle
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -65,5 +66,38 @@ class TripUpdatesRepositoryTest {
         clock.advanceSeconds(20)
         assertEquals(null, repo.peek("SF", setOf("15643")))
         assertEquals(1, http.requests.size)
+    }
+
+    @Test fun `opening a card is not held up by a download in progress`() = runTest {
+        val clock = TestClock(t0)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var calls = 0
+        val http = object : doorboard.core.net.HttpFetcher {
+            override suspend fun get(request: doorboard.core.net.HttpRequest): HttpResult {
+                calls++
+                if (calls > 1) gate.await() // the second download hangs
+                return HttpResult.Ok(200, Fixtures.read("sf511/tripupdates_trimmed.json"))
+            }
+        }
+        val repo = TripUpdatesRepository(http, Sf511Throttle(InMemoryThrottleStore(), clock), clock, apiKey = { "k" })
+        repo.forStops("SF", setOf("15643"))
+        clock.advanceSeconds(50)
+        val slow = launch { repo.forStops("SF", setOf("15643")) }
+        kotlinx.coroutines.yield()
+        val p = repo.peek("SF", setOf("15643")) // must not wait for the hanging download
+        assertTrue(p!!.data!!.isNotEmpty())
+        gate.complete(Unit)
+        slow.join()
+    }
+
+    @Test fun `a card's stops are taken from the feed already read for all stops`() = runTest {
+        val clock = TestClock(t0)
+        val http = FakeHttp { HttpResult.Ok(200, Fixtures.read("sf511/tripupdates_trimmed.json")) }
+        val repo = TripUpdatesRepository(http, Sf511Throttle(InMemoryThrottleStore(), clock), clock, apiKey = { "k" })
+        repo.forStops("SF", setOf("15643", "99999"))
+        val before = repo.parses
+        val p = repo.peek("SF", setOf("15643"))!!
+        assertEquals(before, repo.parses) // no second read of the 3.7 MB feed
+        assertEquals(19, p.data!!.size)
     }
 }
