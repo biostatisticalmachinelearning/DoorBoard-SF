@@ -271,23 +271,30 @@ private fun Times(line: LineDepartures, now: Instant, zone: ZoneId, use24h: Bool
             }
             if (!compact) Text(" min", style = BoardType.Small, color = BoardColors.TextMuted, modifier = Modifier.padding(top = 8.dp))
         }
+        // Short enough for a narrow column ("tonight" didn't fit, and the time was cut off).
         line.ended -> Text(
-            "No more tonight" + (line.resumesAt?.let { " · first ~${formatClock(it, zone, use24h)}" } ?: ""),
+            endedText(line.resumesAt, zone, use24h),
             style = BoardType.Small,
             color = BoardColors.TextMuted,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         line.resumesAt != null -> Text(
             (if (line.notStarted) "First ~" else "Next ~") + formatClock(line.resumesAt!!, zone, use24h),
             style = BoardType.Small,
             color = BoardColors.TextMuted,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         // Old data (e.g. the first second after a morning wake): fresh times are on the way.
         stale -> Text("Updating…", style = BoardType.Label, color = BoardColors.TextMuted)
         else -> Text("No predictions", style = BoardType.Label, color = BoardColors.TextMuted)
     }
 }
+
+/** "No more · next ~5:41a": short enough for a narrow column, and right for evenings and midday breaks alike. */
+internal fun endedText(resumesAt: Instant?, zone: ZoneId, use24h: Boolean): String =
+    "No more" + (resumesAt?.let { " · next ~${formatClock(it, zone, use24h)}" } ?: "")
 
 /** A single minutes value, styled so live vs scheduled is obvious from across the room. */
 @Composable
