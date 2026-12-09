@@ -35,6 +35,10 @@ object OpenMeteoParser {
         val cur = root.obj("current") ?: throw ParseException("no current block")
         val hourly = root.obj("hourly") ?: throw ParseException("no hourly block")
 
+        // Visibility comes in feet for imperial requests; keep metres.
+        val visScale = { block: String -> if (root.obj(block)?.str("visibility") == "ft") 0.3048 else 1.0 }
+        val curVis = visScale("current_units")
+        val hourVis = visScale("hourly_units")
         val current = CurrentWeather(
             temperature = cur.num("temperature_2m") ?: throw ParseException("no current temperature"),
             apparentTemperature = cur.num("apparent_temperature") ?: cur.num("temperature_2m")!!,
@@ -43,6 +47,13 @@ object OpenMeteoParser {
             windGust = cur.num("wind_gusts_10m") ?: 0.0,
             isDay = (cur.num("is_day") ?: 1.0) >= 1.0,
             time = cur.str("time")?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() },
+            humidity = cur.num("relative_humidity_2m")?.roundToInt(),
+            dewPoint = cur.num("dew_point_2m"),
+            windDirection = cur.num("wind_direction_10m")?.roundToInt(),
+            cloudCover = cur.num("cloud_cover")?.roundToInt(),
+            visibilityMeters = cur.num("visibility")?.let { it * curVis },
+            pressure = cur.num("pressure_msl"),
+            uvIndex = cur.num("uv_index"),
         )
 
         val times = hourly.strings("time")
@@ -53,6 +64,10 @@ object OpenMeteoParser {
         val wind = hourly.numbers("wind_speed_10m")
         val gust = hourly.numbers("wind_gusts_10m")
         val day = hourly.numbers("is_day")
+        val feels = hourly.numbers("apparent_temperature")
+        val dir = hourly.numbers("wind_direction_10m")
+        val uv = hourly.numbers("uv_index")
+        val vis = hourly.numbers("visibility")
         val hours = times.mapIndexedNotNull { i, t ->
             val time = t?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return@mapIndexedNotNull null
             HourForecast(
@@ -64,6 +79,10 @@ object OpenMeteoParser {
                 windSpeed = wind.getOrNull(i) ?: 0.0,
                 windGust = gust.getOrNull(i) ?: 0.0,
                 isDay = (day.getOrNull(i) ?: 1.0) >= 1.0,
+                apparentTemperature = feels.getOrNull(i),
+                windDirection = dir.getOrNull(i)?.roundToInt(),
+                uvIndex = uv.getOrNull(i),
+                visibilityMeters = vis.getOrNull(i)?.let { it * hourVis },
             )
         }
 
@@ -77,6 +96,12 @@ object OpenMeteoParser {
                 sunrise = daily.strings("sunrise").getOrNull(i)?.let(LocalDateTime::parse) ?: date.atTime(7, 0),
                 sunset = daily.strings("sunset").getOrNull(i)?.let(LocalDateTime::parse) ?: date.atTime(17, 0),
                 uvIndexMax = daily.numbers("uv_index_max").getOrNull(i),
+                weatherCode = daily.numbers("weather_code").getOrNull(i)?.toInt(),
+                precipSum = daily.numbers("precipitation_sum").getOrNull(i),
+                precipProbabilityMax = daily.numbers("precipitation_probability_max").getOrNull(i)?.roundToInt(),
+                gustMax = daily.numbers("wind_gusts_10m_max").getOrNull(i),
+                windDirectionDominant = daily.numbers("wind_direction_10m_dominant").getOrNull(i)?.roundToInt(),
+                daylightSeconds = daily.numbers("daylight_duration").getOrNull(i),
             )
         }.orEmpty()
 

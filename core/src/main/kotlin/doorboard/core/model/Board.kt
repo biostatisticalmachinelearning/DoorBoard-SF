@@ -71,4 +71,6 @@ data class BoardState(
     val bikeShare: BikeShareCard? = null,
     val weather: WeatherPanel?,
     val footer: FooterInfo,
+    /** Everything the expanded weather card shows (tap the weather card). */
+    val weatherDetail: doorboard.core.weather.ExpandedWeather? = null,
 )

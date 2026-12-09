@@ -33,6 +33,16 @@ data class CurrentWeather(
     val isDay: Boolean,
     /** When this reading applies (local to the forecast location). */
     val time: LocalDateTime? = null,
+    val humidity: Int? = null,
+    val dewPoint: Double? = null,
+    /** Where the wind comes from, degrees (0 = north). */
+    val windDirection: Int? = null,
+    /** 0–100. */
+    val cloudCover: Int? = null,
+    /** Always metres (the API reports feet for imperial requests). */
+    val visibilityMeters: Double? = null,
+    val pressure: Double? = null,
+    val uvIndex: Double? = null,
 )
 
 data class HourForecast(
@@ -47,6 +57,10 @@ data class HourForecast(
     val windSpeed: Double,
     val windGust: Double,
     val isDay: Boolean,
+    val apparentTemperature: Double? = null,
+    val windDirection: Int? = null,
+    val uvIndex: Double? = null,
+    val visibilityMeters: Double? = null,
 )
 
 data class DayForecast(
@@ -56,6 +70,12 @@ data class DayForecast(
     val sunrise: LocalDateTime,
     val sunset: LocalDateTime,
     val uvIndexMax: Double?,
+    val weatherCode: Int? = null,
+    val precipSum: Double? = null,
+    val precipProbabilityMax: Int? = null,
+    val gustMax: Double? = null,
+    val windDirectionDominant: Int? = null,
+    val daylightSeconds: Double? = null,
 )
 
 /** Precipitation in one 15-minute slot, for the "rain starting soon" nowcast. */

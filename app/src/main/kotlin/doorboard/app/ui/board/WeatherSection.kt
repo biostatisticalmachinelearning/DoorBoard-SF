@@ -2,6 +2,7 @@ package doorboard.app.ui.board
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,13 +30,14 @@ import doorboard.core.weather.WeatherCodes
 import kotlin.math.roundToInt
 
 @Composable
-fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Modifier, onAlertsClick: () -> Unit = {}) {
+fun WeatherSection(panel: WeatherPanel, use24h: Boolean, modifier: Modifier = Modifier, onAlertsClick: () -> Unit = {}, onExpand: (() -> Unit)? = null) {
     val hasAlerts = panel.alerts.isNotEmpty()
     // One colour per kind of alert: orange for NWS advisories, blue for rain; striped when both.
     val alertColors = panel.alerts.alertColors()
     Column(
         modifier
             .fillMaxWidth()
+            .then(if (onExpand != null) Modifier.clickable(onClick = onExpand) else Modifier)
             .background(BoardColors.Surface, RoundedCornerShape(12.dp))
             // Rain soon: a blue outline and a blue ⓘ, so it's noticed without a banner.
             .stripedBorder(alertColors, width = 2.dp, corner = 12.dp, segment = 28.dp)

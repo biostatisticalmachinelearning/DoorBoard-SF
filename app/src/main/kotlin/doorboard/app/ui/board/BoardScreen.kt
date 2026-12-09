@@ -135,12 +135,25 @@ private fun BoardContent(
                 }
                 if (scroll.value < scroll.maxValue) MoreBelowHint(Modifier.align(Alignment.BottomCenter))
             }
-            state.weather?.let { w -> WeatherSection(w, use24h, onAlertsClick = { popup = Popup("Weather", w.alerts) }) }
+            state.weather?.let { w ->
+                WeatherSection(
+                    w, use24h,
+                    onAlertsClick = { popup = Popup("Weather", w.alerts) },
+                    onExpand = if (state.weatherDetail != null) ({ expandedId = WEATHER_ID }) else null,
+                )
+            }
         }
         }
         // The expanded card follows live data: look it up by id on every update. If it's briefly
         // missing during an update, draw nothing but stay open, rather than closing on its own.
-        expandedId?.let { id ->
+        if (expandedId == WEATHER_ID) {
+            val w = state.weather
+            val d = state.weatherDetail
+            if (w != null && d != null) {
+                ExpandedWeatherCard(w, d, state.zone, use24h, onDismiss = { expandedId = null }, onAlertsClick = { popup = Popup("Weather", w.alerts) })
+            }
+        }
+        expandedId?.takeIf { it != WEATHER_ID }?.let { id ->
             CardLayout.mergeSameTitle(state.transit).firstOrNull { it.id == id }?.let { card ->
                 ExpandedCard(
                     card, state.now, state.zone, use24h, moreTimes?.takeIf { m -> m.cardId == id },
@@ -154,6 +167,8 @@ private fun BoardContent(
 }
 
 private data class Popup(val title: String, val alerts: List<Banner>)
+
+private const val WEATHER_ID = "weather" 
 
 /**
  * Alerts over the board, each in its own bubble coloured by kind (red warning, orange advisory,
