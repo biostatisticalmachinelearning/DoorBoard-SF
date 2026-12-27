@@ -47,17 +47,20 @@ class WeatherAlertsTest {
     private fun alert(event: String, severity: String, ends: String = "2026-12-01T10:00:00Z", status: String = "Actual") =
         NwsAlert("id-$event", event, severity, "Immediate", "$event in effect", "Details.", "Move to high ground.", Instant.parse("2026-12-01T03:00:00Z"), Instant.parse(ends), status)
 
-    @Test fun `severe and extreme alerts are banners, the rest go behind the weather icon`() {
+    @Test fun `severe and extreme alerts are banners, and every alert is behind the weather icon`() {
         val split = NwsAlerts.split(listOf(alert("Tsunami Warning", "Extreme"), alert("Red Flag Warning", "Severe"), alert("Wind Advisory", "Moderate"), alert("Frost Advisory", "Minor")), now)
         assertEquals(listOf("Tsunami Warning", "Red Flag Warning"), split.banners.map { it.title })
         assertTrue(split.banners.all { it.severity == Severity.WARNING })
-        assertEquals(listOf("Wind Advisory", "Frost Advisory"), split.cardItems.map { it.title })
-        assertTrue(split.cardItems.all { it.severity == Severity.ADVISORY })
+        // The weather card lists every alert, the serious ones first (they're banners too).
+        assertEquals(listOf("Tsunami Warning", "Red Flag Warning", "Wind Advisory", "Frost Advisory"), split.cardItems.map { it.title })
+        assertEquals(listOf(Severity.WARNING, Severity.WARNING, Severity.ADVISORY, Severity.ADVISORY), split.cardItems.map { it.severity })
     }
 
-    @Test fun `banner detail carries the instruction`() {
-        val b = NwsAlerts.split(listOf(alert("Tsunami Warning", "Extreme")), now).banners.single()
-        assertTrue(b.detail!!.contains("Move to high ground."))
+    @Test fun `a banner opens the same full text as the weather card - description then instruction`() {
+        val split = NwsAlerts.split(listOf(alert("Tsunami Warning", "Extreme")), now)
+        val b = split.banners.single()
+        assertEquals("Details.\n\nMove to high ground.", b.detail)
+        assertEquals(split.cardItems.single().detail, b.detail)
     }
 
     @Test fun `expired alerts and test messages are dropped`() {

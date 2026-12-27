@@ -22,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -60,6 +61,12 @@ class MainActivity : ComponentActivity() {
                 val setupVm: SetupViewModel = viewModel(factory = viewModelFactory {
                     initializer { SetupViewModel(c.settingsStore, c.setup, c.transit, c.bart, c.weather, c.throttle, schedules = c.schedules, bartSchedules = c.bartSchedules, hours = c.serviceHours, clock = c.clock) }
                 })
+                val workoutVm: doorboard.app.ui.workout.WorkoutViewModel = viewModel(factory = viewModelFactory {
+                    initializer { doorboard.app.ui.workout.WorkoutViewModel(c.workouts, c.clock) }
+                })
+                // The workout screen is remembered, so the phone wakes back into it.
+                val workoutMode by c.workoutMode.active.collectAsStateWithLifecycle(initialValue = false)
+                val modeScope = androidx.compose.runtime.rememberCoroutineScope()
                 val settings by boardVm.settings.collectAsStateWithLifecycle()
                 val state by boardVm.state.collectAsStateWithLifecycle()
                 val moreTimes by boardVm.moreTimes.collectAsStateWithLifecycle()
@@ -84,8 +91,17 @@ class MainActivity : ComponentActivity() {
                     s == null || board == null -> Box(Modifier.fillMaxSize().background(BoardColors.Background))
                     s.needsSetup -> WizardScreen(setupVm)
                     showSettings -> SettingsScreen(setupVm, onClose = { showSettings = false; hideSystemBars() })
+                    workoutMode -> {
+                        val device = remember(board.now) { deviceReader.read() }
+                        doorboard.app.ui.workout.WorkoutScreen(
+                            workoutVm, onBack = { modeScope.launch { c.workoutMode.set(false) } },
+                            now = board.now, battery = device.batteryPercent, charging = device.charging,
+                            use24h = DateFormat.is24HourFormat(this),
+                        )
+                    }
                     else -> {
                         val device = remember(board.now) { deviceReader.read() }
+                        androidx.compose.runtime.CompositionLocalProvider(doorboard.app.ui.board.LocalWorkouts provides { modeScope.launch { c.workoutMode.set(true) } }) {
                         BoardScreen(
                             state = board,
                             device = device,
@@ -94,6 +110,7 @@ class MainActivity : ComponentActivity() {
                             moreTimes = moreTimes,
                             onExpand = { boardVm.loadMoreTimes(it) },
                         )
+                        }
                     }
                 }
             }

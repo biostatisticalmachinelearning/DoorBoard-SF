@@ -65,6 +65,10 @@ class AppContainer(context: Context) {
         zone = java.time.ZoneId.systemDefault(),
     )
 
+    /** Workouts: the log (a private file) and whether the workout screen is showing. */
+    val workouts = doorboard.app.data.FileWorkoutStore(context.applicationContext.filesDir)
+    val workoutMode = doorboard.app.data.WorkoutModeStore(store)
+
     /** Today's BART schedule for the station (two small BART requests a day). */
     val bartSchedules = doorboard.core.repo.BartScheduleRepository(
         http, clock, apiKey = { settingsStore.current().bartKey },

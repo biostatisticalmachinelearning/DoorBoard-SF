@@ -143,6 +143,7 @@ object BoardAssembler {
                 val nwsItems = if (settings.weatherAlerts) nwsSplit.cardItems else emptyList()
                 WeatherPanelBuilder.build(f, settings, now)?.copy(alerts = nwsItems + listOfNotNull(nowcast?.let { Banner(Severity.INFO, it) }))
             },
+            weatherDetail = forecast?.let { f -> doorboard.core.weather.ExpandedWeatherBuilder.build(f, now, settings.windyGust, inputs.airQuality?.data) },
             footer = FooterInfo(
                 updatedAt = loaded.minOrNull(),
                 isStale = transit.any { it.isStale },

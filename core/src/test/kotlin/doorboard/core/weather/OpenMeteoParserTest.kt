@@ -62,4 +62,26 @@ class OpenMeteoParserTest {
     @Test fun `garbage throws`() {
         assertThrows(ParseException::class.java) { OpenMeteoParser.parse("""{"error":true,"reason":"bad"}""", UnitSystem.IMPERIAL) }
     }
+
+    // A real combined response (models=ncep_nbm_conus,best_match) for central San Francisco: each value
+    // comes once per model. NBM's is used where it has one; best match fills its gaps (e.g. UV).
+    private val nbm = OpenMeteoParser.parse(Fixtures.read("openmeteo/forecast_nbm.json"), UnitSystem.IMPERIAL)
+
+    @Test fun `with two models, NBM's values are used where it has them`() {
+        val fri = nbm.days.first { it.date == java.time.LocalDate.of(2026, 12, 11) }
+        assertEquals(0.012, fri.precipSum!!, 1e-9) // best match said 0.0
+        assertEquals(51, fri.weatherCode) // drizzle (best match: cloudy)
+        assertEquals(13, fri.precipProbabilityMax)
+        val noon = nbm.hours.first { it.time == java.time.LocalDateTime.of(2026, 12, 9, 12, 0) }
+        assertEquals(57.1, noon.temperature, 1e-9) // best match said 56.1
+    }
+
+    @Test fun `with two models, best match fills what NBM lacks`() {
+        assertEquals(3.05, nbm.days.first { it.date == java.time.LocalDate.of(2026, 12, 9) }.uvIndexMax!!, 1e-9) // NBM has no UV
+        assertEquals(3.0, nbm.hours.first { it.time == java.time.LocalDateTime.of(2026, 12, 9, 12, 0) }.uvIndex!!, 1e-9)
+        val late = nbm.hours.first { it.time == java.time.LocalDateTime.of(2026, 12, 13, 23, 0) }
+        assertEquals(79199.48 * 0.3048, late.visibilityMeters!!, 0.01) // NBM's visibility ends; feet -> metres
+        assertEquals(8, nbm.quarterHours.size)
+        assertEquals(192, nbm.hours.size)
+    }
 }
