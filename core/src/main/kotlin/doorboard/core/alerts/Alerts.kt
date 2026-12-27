@@ -124,10 +124,16 @@ object BartAdvisoryParser {
         val root = parseTree(body).obj("root") ?: throw ParseException("no root")
         return root.listAt("bsa").mapNotNull { a ->
             val description = cdata(a, "description")
-            if (description.isBlank() || description.contains("No delays reported", ignoreCase = true)) return@mapNotNull null
+            if (description.isBlank() || NOTHING.containsMatchIn(description)) return@mapNotNull null
             BartAdvisory(a.str("@id").orEmpty(), a.str("station").orEmpty(), a.str("type").orEmpty(), description)
         }
     }
+
+    /**
+     * BART's "nothing to report" entry, worded variously: "No delays reported.", "No advisories issued.",
+     * "No advisories found.". Only at the start, so a real advisory that mentions "no trains" is kept.
+     */
+    private val NOTHING = Regex("^\\s*no\\s+(delays?|advisor(y|ies))\\b", RegexOption.IGNORE_CASE)
 
     private fun cdata(o: JsonElement, key: String): String =
         ((o as? JsonObject)?.get(key) as? JsonPrimitive)?.content?.trim()

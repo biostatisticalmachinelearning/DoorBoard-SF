@@ -82,17 +82,18 @@ object NwsAlertsParser {
 object NwsAlerts {
     /**
      * Severe and Extreme alerts (tsunami, hurricane, tornado, flash flood, red flag, evacuation…)
-     * become red banners; everything else goes behind the weather card's icon.
+     * become red banners; every alert (serious ones first) is also listed behind the weather card's icon.
      */
     fun split(alerts: List<NwsAlert>, now: Instant): NwsSplit {
         val live = alerts.filter { it.status.equals("Actual", ignoreCase = true) && (it.ends == null || it.ends.isAfter(now)) }
             .distinctBy { it.event to it.ends }
         val (serious, other) = live.partition { it.severity.equals("Extreme", true) || it.severity.equals("Severe", true) }
+        val full = { a: NwsAlert -> listOf(a.description, a.instruction).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { null } }
         return NwsSplit(
-            banners = serious.map { Banner(Severity.WARNING, it.event, it.instruction.ifBlank { it.description }.ifBlank { null }) },
-            cardItems = other.map { a ->
-                Banner(Severity.ADVISORY, a.event, listOf(a.description, a.instruction).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { null })
-            },
+            // Same full text as on the weather card (WHAT / WHERE / WHEN / IMPACTS, then what to do).
+            banners = serious.map { Banner(Severity.WARNING, it.event, full(it)) },
+            // Every alert behind the weather card, serious first, so the card is the one place to find them all.
+            cardItems = serious.map { Banner(Severity.WARNING, it.event, full(it)) } + other.map { Banner(Severity.ADVISORY, it.event, full(it)) },
         )
     }
 }
