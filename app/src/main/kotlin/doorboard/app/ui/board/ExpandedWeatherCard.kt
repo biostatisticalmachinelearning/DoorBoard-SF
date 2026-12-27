@@ -95,9 +95,12 @@ fun ExpandedWeatherCard(
             }
             NowGrid(detail, u)
 
-            Section("Rain, next 2 hours") {
+            Section("Rain, next 12 hours") {
                 Text(detail.rainSummary, style = BoardType.Label, color = BoardColors.TextPrimary)
-                RainBars(detail, use24h)
+                detail.nowcast?.let { Text(it, style = BoardType.Small.copy(fontWeight = FontWeight.SemiBold), color = BoardColors.Rain) }
+                // Bars only when some hour has a chance of rain; a dry stretch is just the sentence.
+                if (detail.rainHours.any { it.precipProbability > 0 }) RainChanceBars(detail, use24h)
+                if (detail.rainTotal > 0.0) Text("About ${amount(detail.rainTotal, u)} expected in total", style = BoardType.Small, color = BoardColors.TextSecondary)
             }
 
             Section("Next 24 hours") { HourStrip(detail, u, use24h) }
@@ -138,7 +141,8 @@ fun ExpandedWeatherCard(
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = BoardType.Label.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp), color = Color(0xFFD5DBE2))
+        // Gray like the labels above, so a heading reads as the start of a new section, not as a value.
+        Text(title, style = BoardType.Label.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp), color = BoardColors.TextSecondary)
         content()
     }
 }
@@ -156,17 +160,20 @@ private fun NowGrid(d: ExpandedWeather, u: UnitSystem) {
         n.uvIndex?.let { add("UV index" to "${it.roundToInt()}") }
         n.aqi?.let { add("Air quality" to "$it · ${aqiWord(it)}") }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Wind", style = BoardType.Small, color = BoardColors.TextSecondary, modifier = Modifier.width(92.dp))
-            WindArrow(n.wind.fromDegrees, Modifier.size(16.dp))
-            Text(" " + windText(n.wind, u), style = BoardType.Label, color = BoardColors.TextPrimary)
+    // Each label sits right above its value, two to a row, so nothing is far from its number.
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column {
+            Text("Wind", style = BoardType.Small, color = BoardColors.TextSecondary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                WindArrow(n.wind.fromDegrees, Modifier.size(16.dp))
+                Text(" " + windText(n.wind, u), style = BoardType.Label, color = BoardColors.TextPrimary)
+            }
         }
         items.chunked(2).forEach { pair ->
             Row {
                 pair.forEach { (label, value) ->
-                    Row(Modifier.weight(1f)) {
-                        Text(label, style = BoardType.Small, color = BoardColors.TextSecondary, modifier = Modifier.width(92.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(label, style = BoardType.Small, color = BoardColors.TextSecondary)
                         Text(value, style = BoardType.Label, color = if (label == "Visibility" && n.fog) BoardColors.Sun else BoardColors.TextPrimary)
                     }
                 }
@@ -176,23 +183,30 @@ private fun NowGrid(d: ExpandedWeather, u: UnitSystem) {
     }
 }
 
-/** Eight 15-minute bars; height by amount, with a time every half hour. */
+/** Twelve hourly bars of rain chance (bright from 30%), the chance above each from 10%, a time every 3 hours. */
 @Composable
-private fun RainBars(d: ExpandedWeather, use24h: Boolean) {
-    val max = maxOf(d.rainNext2h.maxOfOrNull { it.precipAmount } ?: 0.0, if (d.units == UnitSystem.IMPERIAL) 0.02 else 0.5)
-    Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        d.rainNext2h.forEachIndexed { i, q ->
+private fun RainChanceBars(d: ExpandedWeather, use24h: Boolean) {
+    Row(Modifier.fillMaxWidth().height(86.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        d.rainHours.forEachIndexed { i, h ->
             Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (h.precipProbability >= 10) "${h.precipProbability}" else "", style = BoardType.Tiny, color = if (h.precipProbability >= 30) BoardColors.Rain else BoardColors.RainDim, maxLines = 1)
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                    val f = (q.precipAmount / max).coerceIn(0.0, 1.0).toFloat()
+                    val f = (h.precipProbability / 100f).coerceIn(0f, 1f)
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .fillMaxHeight(if (f > 0f) maxOf(f, 0.06f) else 0.03f)
-                            .background(if (f > 0f) BoardColors.Rain else BoardColors.SurfaceRaised, RoundedCornerShape(3.dp)),
+                            .fillMaxHeight(if (f > 0f) maxOf(f, 0.04f) else 0.03f)
+                            .background(
+                                when {
+                                    h.precipProbability >= 30 -> BoardColors.Rain
+                                    h.precipProbability > 0 -> BoardColors.RainDim
+                                    else -> BoardColors.SurfaceRaised
+                                },
+                                RoundedCornerShape(3.dp),
+                            ),
                     )
                 }
-                Text(if (i % 2 == 0) formatClock(q.time.toLocalTime(), use24h) else "", style = BoardType.Tiny, color = BoardColors.TextMuted, maxLines = 1)
+                Text(if (i % 3 == 0) formatHour(h.time.toLocalTime(), use24h) else "", style = BoardType.Tiny, color = BoardColors.TextMuted, maxLines = 1, softWrap = false)
             }
         }
     }

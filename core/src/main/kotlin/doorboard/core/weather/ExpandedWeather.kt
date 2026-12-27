@@ -2,7 +2,6 @@ package doorboard.core.weather
 
 import doorboard.core.alerts.AirQuality
 import doorboard.core.model.Forecast
-import doorboard.core.model.QuarterHour
 import doorboard.core.model.UnitSystem
 import java.time.Duration
 import java.time.Instant
@@ -66,8 +65,14 @@ data class SunInfo(val sunrise: LocalDateTime, val sunset: LocalDateTime, val da
 data class ExpandedWeather(
     val units: UnitSystem,
     val now: NowDetails,
-    val rainNext2h: List<QuarterHour>,
+    /** The next 12 hours, for the rain chart. */
+    val rainHours: List<HourDetail>,
+    /** e.g. "Chance of rain 6–9p" or "No rain expected" (the compact card's sentence). */
     val rainSummary: String,
+    /** Expected rain over those 12 hours, in the forecast's unit. */
+    val rainTotal: Double,
+    /** "Rain starting in ~20 min" from 15-minute data, when rain starts or stops within two hours. */
+    val nowcast: String?,
     val hours: List<HourDetail>,
     val days: List<DayDetail>,
     val sun: SunInfo?,
@@ -111,10 +116,6 @@ object ExpandedWeatherBuilder {
             uvIndex = c?.uvIndex ?: h0.uvIndex,
             aqi = airQuality?.usAqi,
         )
-        val slot = local.truncatedTo(ChronoUnit.HOURS).plusMinutes((local.minute / 15) * 15L)
-        val quarters = forecast.quarterHours.filter { !it.time.isBefore(slot) }.sortedBy { it.time }.take(8)
-        val rainSummary = WeatherSummary.nowcast(quarters, local, forecast.units)
-            ?: if (quarters.all { it.precipAmount <= 0.0 }) "No rain in the next 2 hours" else "Rain on and off in the next 2 hours"
         val today = local.toLocalDate()
         val days = forecast.days.filter { !it.date.isBefore(today) }.take(7).map { d ->
             DayDetail(d.date, d.weatherCode ?: 3, d.high, d.low, d.precipProbabilityMax, d.precipSum, d.gustMax, d.windDirectionDominant?.let(::compass), windy = (d.gustMax ?: 0.0) >= windyGust)
@@ -126,14 +127,18 @@ object ExpandedWeatherBuilder {
             val change = if (d.daylightSeconds != null && yesterday?.daylightSeconds != null) Duration.ofSeconds((d.daylightSeconds - yesterday.daylightSeconds).roundToInt().toLong()) else null
             SunInfo(d.sunrise, d.sunset, light, change)
         }
+        val hourDetails = upcoming.take(24).map { h ->
+            HourDetail(h.time, h.weatherCode, h.isDay, h.temperature, h.apparentTemperature ?: h.temperature, h.precipProbability, h.precipAmount, wind(h.windSpeed, h.windGust, h.windDirection), h.uvIndex)
+        }
+        val rainHours = hourDetails.take(12)
         return ExpandedWeather(
             units = forecast.units,
             now = now0,
-            rainNext2h = quarters,
-            rainSummary = rainSummary,
-            hours = upcoming.take(24).map { h ->
-                HourDetail(h.time, h.weatherCode, h.isDay, h.temperature, h.apparentTemperature ?: h.temperature, h.precipProbability, h.precipAmount, wind(h.windSpeed, h.windGust, h.windDirection), h.uvIndex)
-            },
+            rainHours = rainHours,
+            rainSummary = WeatherSummary.precip(forecast.hours, local),
+            rainTotal = rainHours.sumOf { it.precipAmount },
+            nowcast = WeatherSummary.nowcast(forecast.quarterHours, local, forecast.units),
+            hours = hourDetails,
             days = days,
             sun = sun,
         )

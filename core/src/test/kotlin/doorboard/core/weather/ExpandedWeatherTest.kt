@@ -60,9 +60,12 @@ class ExpandedWeatherTest {
         assertEquals(-57, sun.changeFromYesterday!!.seconds) // about a minute shorter
     }
 
-    @Test fun `rain in the next two hours, in 15-minute steps`() {
-        assertEquals(8, x.rainNext2h.size)
-        assertEquals("No rain in the next 2 hours", x.rainSummary)
+    @Test fun `rain over the next 12 hours, with the compact card sentence, hourly chances and the total`() {
+        assertEquals(12, x.rainHours.size)
+        assertEquals(LocalDateTime.of(2026, 12, 5, 0, 0), x.rainHours.first().time)
+        assertEquals(WeatherSummary.precip(forecast.hours, LocalDateTime.of(2026, 12, 5, 0, 50)), x.rainSummary)
+        assertEquals(x.rainHours.sumOf { it.precipAmount }, x.rainTotal, 1e-9)
+        assertNull(x.nowcast) // no rain starting or stopping in the next two hours
     }
 
     @Test fun `fog when visibility drops under a mile, and offshore wind is named`() {
