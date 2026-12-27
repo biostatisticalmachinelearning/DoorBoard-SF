@@ -19,6 +19,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import kotlinx.coroutines.launch
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -200,17 +206,19 @@ private fun AdvisoryPopup(popup: Popup, onDismiss: () -> Unit) {
             val ordered = popup.alerts.filter { it.severity == Severity.INFO } +
                 popup.alerts.filter { it.severity == Severity.WARNING } +
                 popup.alerts.filter { it.severity == Severity.ADVISORY }
-            ordered.forEach { AlertBubble(it) }
+            // One alert (e.g. opened from its banner) gets three times the room; several stay compact.
+            val detailMax = if (ordered.size == 1) BUBBLE_DETAIL_MAX * 3 else BUBBLE_DETAIL_MAX
+            ordered.forEach { AlertBubble(it, detailMax) }
             Text("Tap anywhere to close", style = BoardType.Small, color = Color.White.copy(alpha = 0.6f))
         }
     }
 }
 
-/** About five lines of detail show at once; more scrolls inside the bubble. */
+/** About five lines of detail show at once when several alerts are listed; more scrolls inside the bubble. */
 private val BUBBLE_DETAIL_MAX = 104.dp
 
 @Composable
-private fun AlertBubble(alert: Banner) {
+private fun AlertBubble(alert: Banner, detailMax: androidx.compose.ui.unit.Dp = BUBBLE_DETAIL_MAX) {
     val color = alert.severity.alertColor()
     Column(
         Modifier
@@ -234,7 +242,7 @@ private fun AlertBubble(alert: Banner) {
                 color = Color.White.copy(alpha = 0.9f),
                 modifier = Modifier
                     .padding(top = 4.dp)
-                    .heightIn(max = BUBBLE_DETAIL_MAX)
+                    .heightIn(max = detailMax)
                     .verticalScrollbar(detailScroll)
                     .verticalScroll(detailScroll)
                     .padding(end = if (detailScroll.maxValue > 0) 10.dp else 0.dp),
@@ -259,7 +267,7 @@ private fun MoreBelowHint(modifier: Modifier = Modifier) {
 
 /** Finds a camera cutout at the top of the screen and how to split the status line around it. */
 @Composable
-private fun rememberCutoutSplit(): CutoutSplit? {
+internal fun rememberCutoutSplit(): CutoutSplit? {
     val view = LocalView.current
     var split by remember { mutableStateOf<CutoutSplit?>(null) }
     DisposableEffect(view) {
@@ -327,13 +335,7 @@ private fun NotchStatusLine(split: CutoutSplit, state: BoardState, device: Devic
                         maxLines = 1,
                     )
                 }
-                // Long-press only, so a passing tap can't open settings.
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(split.height.toDp()).combinedClickable(onClick = {}, onLongClick = onOpenSettings),
-                ) {
-                    Text("⚙", style = BoardType.Label.copy(fontSize = 16.sp), color = BoardColors.TextMuted)
-                }
+                GearButton(split.height.toDp(), 16.sp, onOpenSettings, LocalWorkouts.current)
             }
         }
     }
@@ -387,15 +389,7 @@ private fun Header(state: BoardState, device: DeviceStatus, use24h: Boolean, onO
                 maxLines = 1,
             )
         }
-        // Long-press only, so a passing tap can't open settings.
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(34.dp)
-                .combinedClickable(onClick = {}, onLongClick = onOpenSettings),
-        ) {
-            Text("⚙", style = BoardType.Label, color = BoardColors.TextMuted)
-        }
+        GearButton(34.dp, BoardType.Label.fontSize, onOpenSettings, LocalWorkouts.current)
     }
 }
 
@@ -454,5 +448,63 @@ private fun BoardPreview() {
             use24h = false,
             onOpenSettings = {},
         )
+    }
+}
+
+
+/** Opens the workout screen from a long hold on ⚙ (null: no workout screen). */
+val LocalWorkouts = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
+private const val SETTINGS_HOLD_MS = 500L
+private const val WORKOUTS_HOLD_MS = 3000L
+
+/**
+ * ⚙: hold half a second and let go for Settings (a passing tap does nothing). Keep holding and a ring
+ * fills around it; at three seconds the workout screen opens (with a buzz).
+ */
+@Composable
+private fun GearButton(size: androidx.compose.ui.unit.Dp, glyph: androidx.compose.ui.unit.TextUnit, onOpenSettings: () -> Unit, onOpenWorkouts: (() -> Unit)?) {
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val settings by androidx.compose.runtime.rememberUpdatedState(onOpenSettings)
+    val workouts by androidx.compose.runtime.rememberUpdatedState(onOpenWorkouts)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    val start = System.currentTimeMillis()
+                    var opened = false
+                    val ring = scope.launch {
+                        val w = workouts ?: return@launch
+                        kotlinx.coroutines.delay(SETTINGS_HOLD_MS)
+                        progress.snapTo(0f)
+                        progress.animateTo(1f, androidx.compose.animation.core.tween((WORKOUTS_HOLD_MS - SETTINGS_HOLD_MS).toInt(), easing = androidx.compose.animation.core.LinearEasing))
+                        opened = true
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        w()
+                    }
+                    val up = waitForUpOrCancellation()
+                    ring.cancel()
+                    scope.launch { progress.snapTo(0f) }
+                    if (!opened && up != null && System.currentTimeMillis() - start >= SETTINGS_HOLD_MS) settings()
+                }
+            }
+            .drawBehind {
+                if (progress.value > 0f) {
+                    val stroke = 3.dp.toPx()
+                    drawArc(
+                        color = BoardColors.Live, startAngle = -90f, sweepAngle = 360f * progress.value, useCenter = false,
+                        topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
+                        size = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
+                    )
+                }
+            },
+    ) {
+        Text("⚙", style = BoardType.Label.copy(fontSize = glyph), color = BoardColors.TextMuted)
     }
 }
