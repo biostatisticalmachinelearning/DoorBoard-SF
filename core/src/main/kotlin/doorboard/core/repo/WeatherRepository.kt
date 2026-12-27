@@ -48,7 +48,9 @@ class WeatherRepository(
             "&wind_speed_unit=${if (imperial) "mph" else "kmh"}" +
             "&precipitation_unit=${if (imperial) "inch" else "mm"}" +
             // 7 days for the expanded card, and yesterday for the change in daylight.
-            "&timezone=auto&forecast_days=7&past_days=1"
+            "&timezone=auto&forecast_days=7&past_days=1" +
+            // NOAA's National Blend of Models first (US), best match to fill its gaps and everywhere else.
+            "&models=ncep_nbm_conus,best_match"
     }
 
     companion object {

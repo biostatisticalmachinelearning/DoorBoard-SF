@@ -24,6 +24,7 @@ class WeatherRepositoryTest {
         assertTrue(url.startsWith("https://api.open-meteo.com/v1/forecast?latitude=37.79&longitude=-122.4"))
         assertTrue(url.contains("temperature_unit=fahrenheit") && url.contains("wind_speed_unit=mph") && url.contains("precipitation_unit=inch"))
         assertTrue(url.contains("minutely_15=precipitation") && url.contains("timezone=auto"))
+        assertTrue(url.contains("models=ncep_nbm_conus,best_match")) // NBM first, best match to fill its gaps
         assertEquals("weather", http.requests.single().source)
         clock.advanceSeconds(29 * 60)
         assertEquals(FetchStatus.CACHED_RECENT, repo.forecast(loc, UnitSystem.IMPERIAL).status)

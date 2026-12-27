@@ -28,17 +28,25 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
-/** Parses an Open-Meteo `/v1/forecast` response. Each hourly variable is an array aligned with `time`. */
+/**
+ * Parses an Open-Meteo `/v1/forecast` response. Each hourly variable is an array aligned with `time`.
+ *
+ * The request asks for two models, `ncep_nbm_conus,best_match`: in the US every value then comes once
+ * per model (`temperature_2m_ncep_nbm_conus`, `temperature_2m_best_match`) and NOAA's National Blend of
+ * Models is used wherever it has a value, best match filling its gaps (it has no UV, and visibility
+ * runs out after a few days). Elsewhere Open-Meteo answers with plain best-match names.
+ */
 object OpenMeteoParser {
+    /** Preferred first. */
+    private val MODELS = listOf("ncep_nbm_conus", "best_match")
+
     fun parse(body: String, units: UnitSystem): Forecast {
         val root = parseTree(body) as? JsonObject ?: throw ParseException("not an object")
         val cur = root.obj("current") ?: throw ParseException("no current block")
         val hourly = root.obj("hourly") ?: throw ParseException("no hourly block")
 
         // Visibility comes in feet for imperial requests; keep metres.
-        val visScale = { block: String -> if (root.obj(block)?.str("visibility") == "ft") 0.3048 else 1.0 }
-        val curVis = visScale("current_units")
-        val hourVis = visScale("hourly_units")
+        val curVis = if (root.obj("current_units")?.str("visibility") == "ft") 0.3048 else 1.0
         val current = CurrentWeather(
             temperature = cur.num("temperature_2m") ?: throw ParseException("no current temperature"),
             apparentTemperature = cur.num("apparent_temperature") ?: cur.num("temperature_2m")!!,
@@ -56,18 +64,19 @@ object OpenMeteoParser {
             uvIndex = cur.num("uv_index"),
         )
 
+        val hourlyUnits = root.obj("hourly_units")
         val times = hourly.strings("time")
-        val temp = hourly.numbers("temperature_2m")
-        val prob = hourly.numbers("precipitation_probability")
-        val amount = hourly.numbers("precipitation")
-        val code = hourly.numbers("weather_code")
-        val wind = hourly.numbers("wind_speed_10m")
-        val gust = hourly.numbers("wind_gusts_10m")
-        val day = hourly.numbers("is_day")
-        val feels = hourly.numbers("apparent_temperature")
-        val dir = hourly.numbers("wind_direction_10m")
-        val uv = hourly.numbers("uv_index")
-        val vis = hourly.numbers("visibility")
+        val temp = hourly.merged("temperature_2m")
+        val prob = hourly.merged("precipitation_probability")
+        val amount = hourly.merged("precipitation")
+        val code = hourly.merged("weather_code")
+        val wind = hourly.merged("wind_speed_10m")
+        val gust = hourly.merged("wind_gusts_10m")
+        val day = hourly.merged("is_day")
+        val feels = hourly.merged("apparent_temperature")
+        val dir = hourly.merged("wind_direction_10m")
+        val uv = hourly.merged("uv_index")
+        val vis = hourly.merged("visibility") { k -> if (hourlyUnits?.str(k) == "ft") 0.3048 else 1.0 }
         val hours = times.mapIndexedNotNull { i, t ->
             val time = t?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return@mapIndexedNotNull null
             HourForecast(
@@ -82,36 +91,65 @@ object OpenMeteoParser {
                 apparentTemperature = feels.getOrNull(i),
                 windDirection = dir.getOrNull(i)?.roundToInt(),
                 uvIndex = uv.getOrNull(i),
-                visibilityMeters = vis.getOrNull(i)?.let { it * hourVis },
+                visibilityMeters = vis.getOrNull(i),
             )
         }
 
         val daily = root.obj("daily")
-        val days = daily?.strings("time")?.mapIndexedNotNull { i, d ->
-            val date = d?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@mapIndexedNotNull null
-            DayForecast(
-                date = date,
-                high = daily.numbers("temperature_2m_max").getOrNull(i) ?: return@mapIndexedNotNull null,
-                low = daily.numbers("temperature_2m_min").getOrNull(i) ?: return@mapIndexedNotNull null,
-                sunrise = daily.strings("sunrise").getOrNull(i)?.let(LocalDateTime::parse) ?: date.atTime(7, 0),
-                sunset = daily.strings("sunset").getOrNull(i)?.let(LocalDateTime::parse) ?: date.atTime(17, 0),
-                uvIndexMax = daily.numbers("uv_index_max").getOrNull(i),
-                weatherCode = daily.numbers("weather_code").getOrNull(i)?.toInt(),
-                precipSum = daily.numbers("precipitation_sum").getOrNull(i),
-                precipProbabilityMax = daily.numbers("precipitation_probability_max").getOrNull(i)?.roundToInt(),
-                gustMax = daily.numbers("wind_gusts_10m_max").getOrNull(i),
-                windDirectionDominant = daily.numbers("wind_direction_10m_dominant").getOrNull(i)?.roundToInt(),
-                daylightSeconds = daily.numbers("daylight_duration").getOrNull(i),
-            )
+        val days = daily?.let { dl ->
+            val high = dl.merged("temperature_2m_max")
+            val low = dl.merged("temperature_2m_min")
+            val sunrise = dl.mergedStrings("sunrise")
+            val sunset = dl.mergedStrings("sunset")
+            val uvMax = dl.merged("uv_index_max")
+            val dCode = dl.merged("weather_code")
+            val sum = dl.merged("precipitation_sum")
+            val pMax = dl.merged("precipitation_probability_max")
+            val gMax = dl.merged("wind_gusts_10m_max")
+            val dDir = dl.merged("wind_direction_10m_dominant")
+            val light = dl.merged("daylight_duration")
+            dl.strings("time").mapIndexedNotNull { i, d ->
+                val date = d?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@mapIndexedNotNull null
+                DayForecast(
+                    date = date,
+                    high = high.getOrNull(i) ?: return@mapIndexedNotNull null,
+                    low = low.getOrNull(i) ?: return@mapIndexedNotNull null,
+                    sunrise = sunrise.getOrNull(i)?.let(LocalDateTime::parse) ?: date.atTime(7, 0),
+                    sunset = sunset.getOrNull(i)?.let(LocalDateTime::parse) ?: date.atTime(17, 0),
+                    uvIndexMax = uvMax.getOrNull(i),
+                    weatherCode = dCode.getOrNull(i)?.toInt(),
+                    precipSum = sum.getOrNull(i),
+                    precipProbabilityMax = pMax.getOrNull(i)?.roundToInt(),
+                    gustMax = gMax.getOrNull(i),
+                    windDirectionDominant = dDir.getOrNull(i)?.roundToInt(),
+                    daylightSeconds = light.getOrNull(i),
+                )
+            }
         }.orEmpty()
 
         val minutely = root.obj("minutely_15")
+        val quarterRain = minutely?.merged("precipitation").orEmpty()
         val quarters = minutely?.strings("time")?.mapIndexedNotNull { i, t ->
             val time = t?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return@mapIndexedNotNull null
-            QuarterHour(time, minutely.numbers("precipitation").getOrNull(i) ?: 0.0)
+            QuarterHour(time, quarterRain.getOrNull(i) ?: 0.0)
         }.orEmpty()
 
         return Forecast(current, hours, days, quarters, units, root.str("timezone") ?: "UTC")
+    }
+
+    /** The value list for [key] across models, each element from the first model that has it ([scale] per source key). */
+    private fun JsonObject.merged(key: String, scale: (String) -> Double = { 1.0 }): List<Double?> {
+        val sources = (MODELS.map { "${key}_$it" } + key).filter { this[it] != null }
+        if (sources.isEmpty()) return emptyList()
+        val lists = sources.map { k -> val f = scale(k); numbers(k).map { v -> v?.times(f) } }
+        return (0 until lists.maxOf { it.size }).map { i -> lists.firstNotNullOfOrNull { it.getOrNull(i) } }
+    }
+
+    private fun JsonObject.mergedStrings(key: String): List<String?> {
+        val sources = (MODELS.map { "${key}_$it" } + key).filter { this[it] != null }
+        if (sources.isEmpty()) return emptyList()
+        val lists = sources.map { strings(it) }
+        return (0 until lists.maxOf { it.size }).map { i -> lists.firstNotNullOfOrNull { it.getOrNull(i) } }
     }
 
     private fun JsonObject.num(key: String): Double? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.doubleOrNull
